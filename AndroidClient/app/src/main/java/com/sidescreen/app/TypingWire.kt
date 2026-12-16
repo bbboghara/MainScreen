@@ -148,6 +148,11 @@ class ComposingText {
     var waiting = ""
         private set
 
+    /** What was last settled, while a correction can still delete it. */
+    private var settled = ""
+
+    val isWriting get() = sent.isNotEmpty() || waiting.isNotEmpty()
+
     fun update(text: String): Edit {
         if (text.all { it in ' '..LAST_LATIN }) {
             waiting = ""
@@ -159,15 +164,26 @@ class ComposingText {
 
     fun commit(text: String): Edit {
         waiting = ""
+        settled = if (text.all { it in ' '..LAST_LATIN }) text else ""
         return replaceSent(text).also { sent = "" }
     }
 
+    /** The keyboard puts [text] in place of the last [count] characters. */
+    fun replace(
+        count: Int,
+        text: String,
+    ): Edit {
+        if (!isWriting) sent = settled
+        return commit(waiting.ifEmpty { sent }.dropLast(count) + text)
+    }
+
     /** The keyboard leaves the word as it is. */
-    fun finish(): Edit = commit(waiting.ifEmpty { sent })
+    fun finish(): Edit = if (isWriting) commit(waiting.ifEmpty { sent }) else Edit(0, "")
 
     fun reset() {
         sent = ""
         waiting = ""
+        settled = ""
     }
 
     private fun replaceSent(text: String): Edit {

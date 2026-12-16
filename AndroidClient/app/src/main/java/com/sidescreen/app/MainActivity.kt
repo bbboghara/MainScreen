@@ -405,13 +405,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.surfaceView.setOnTouchListener { view, event ->
-            if (demoActive) showDemoTouchHint(event) else handleTouch(view, event)
             typing.onStreamTouch(event)
+            if (demoActive) showDemoTouchHint(event) else handleTouch(view, event)
             true
         }
         binding.textureView.setOnTouchListener { view, event ->
-            if (demoActive) showDemoTouchHint(event) else handleTouch(view, event)
             typing.onStreamTouch(event)
+            if (demoActive) showDemoTouchHint(event) else handleTouch(view, event)
             true
         }
     }
@@ -934,7 +934,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean =
-        (isConnected && typing.onKey(event)) || super.dispatchKeyEvent(event)
+        (isConnected && typing.onPhysicalKey(event)) || super.dispatchKeyEvent(event)
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
