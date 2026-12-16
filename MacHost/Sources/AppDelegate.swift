@@ -328,7 +328,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak self] enabled in
                 self?.streamingServer?.touchEnabled = enabled
                 // The tablet's key-up would be refused from now on.
-                if !enabled { self?.keyboard.releaseAll() }
+                if !enabled { self?.releaseHeldInput() }
             }
             .store(in: &cancellables)
 
@@ -733,7 +733,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             streamingServer?.onClientDisconnected = { [weak self] in
                 guard let self = self else { return }
                 Task { @MainActor in
-                    self.keyboard.releaseAll()
+                    self.releaseHeldInput()
                     self.settings.clientLink = nil
                     self.closeActiveProfile()
                     // Final lastConnected snapshot at the disconnect moment, then
@@ -749,6 +749,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
             streamingServer?.onTouchEvent = { [weak self] x, y, action, pointerCount, x2, y2 in
                 self?.handleTouch(x: x, y: y, action: action, pointerCount: pointerCount, x2: x2, y2: y2)
+            }
+
+            streamingServer?.onMouse = { [weak self, weak server = streamingServer] message in
+                // Checked again, as for typing below: a button would stay down.
+                guard let self = self, let server = server, self.streamingServer === server else { return }
+                self.handleMouse(message)
             }
 
             streamingServer?.openAdbAttached = openAdbAttached
@@ -1049,7 +1055,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         screenCapture?.stopStreaming()
         streamingServer?.stop()
         // stop() does not report the client as disconnected.
-        keyboard.releaseAll()
+        releaseHeldInput()
         virtualDisplayManager?.destroyDisplay()
 
         screenCapture = nil
@@ -1079,6 +1085,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     private let eventSource = CGEventSource(stateID: .hidSystemState)
     private lazy var keyboard = KeyboardInjector(source: eventSource)
+    private var mouse = MouseTracker()
     private var accessibilityWarningShown = false
     private var gestureState: GestureState = .idle
     private var lastTouchTime: UInt64 = 0
@@ -1111,21 +1118,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Touch Entry Point
 
     func handleTouch(x: Float, y: Float, action: Int, pointerCount: Int = 1, x2: Float = 0, y2: Float = 0) {
-        guard settings.touchEnabled else { return }
-
-        if !AXIsProcessTrusted() {
-            if !accessibilityWarningShown {
-                accessibilityWarningShown = true
-                print("⚠️  Accessibility not granted - touch ignored")
-                Task { @MainActor in
-                    settings.hasAccessibilityPermission = false
-                }
-            }
-            return
-        }
-
-        guard let displayID = virtualDisplayManager?.displayID else { return }
-        let bounds = CGDisplayBounds(displayID)
+        guard let bounds = inputBounds() else { return }
 
         let p1 = CGPoint(
             x: bounds.origin.x + CGFloat(x) * bounds.width,
@@ -1141,6 +1134,74 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             handleOneFingerTouch(at: p1, action: action)
         }
+    }
+
+    /// The tablet's display; nil when the tablet may not control the Mac.
+    private func inputBounds() -> CGRect? {
+        guard settings.touchEnabled else { return nil }
+
+        if !AXIsProcessTrusted() {
+            if !accessibilityWarningShown {
+                accessibilityWarningShown = true
+                print("⚠️  Accessibility not granted - touch ignored")
+                Task { @MainActor in
+                    settings.hasAccessibilityPermission = false
+                }
+            }
+            return nil
+        }
+
+        return virtualDisplayManager?.displayID.map { CGDisplayBounds($0) }
+    }
+
+    // MARK: - Mouse
+
+    private func handleMouse(_ message: MouseMessage) {
+        guard let bounds = inputBounds() else { return }
+        // The far edges belong to the next display, or to none.
+        let point = CGPoint(
+            x: min(bounds.minX + CGFloat(message.x) * bounds.width, bounds.maxX - 1),
+            y: min(bounds.minY + CGFloat(message.y) * bounds.height, bounds.maxY - 1)
+        )
+        let actions = mouse.actions(for: message, at: point, time: ProcessInfo.processInfo.systemUptime,
+                                    doubleClickInterval: NSEvent.doubleClickInterval)
+        if actions.contains(where: { $0 != .move }) { stopMomentumScroll() }
+        actions.forEach(perform)
+    }
+
+    private func perform(_ action: MouseAction) {
+        switch action {
+        case .move:
+            moveCursor(to: mouse.position)
+        case .scroll(let x, let y):
+            injectScrollEvent(deltaX: CGFloat(x), deltaY: CGFloat(y), at: mouse.position)
+        case .down(let button, let clicks):
+            let types: [MouseTracker.Button: CGEventType] =
+                [.left: .leftMouseDown, .right: .rightMouseDown, .middle: .otherMouseDown]
+            postMouse(types[button]!, button, clicks: clicks)
+        case .up(let button, let clicks):
+            let types: [MouseTracker.Button: CGEventType] =
+                [.left: .leftMouseUp, .right: .rightMouseUp, .middle: .otherMouseUp]
+            postMouse(types[button]!, button, clicks: clicks)
+        case .drag(let button):
+            let types: [MouseTracker.Button: CGEventType] =
+                [.left: .leftMouseDragged, .right: .rightMouseDragged, .middle: .otherMouseDragged]
+            postMouse(types[button]!, button, clicks: 1)
+        }
+    }
+
+    private func postMouse(_ type: CGEventType, _ button: MouseTracker.Button, clicks: Int) {
+        let buttons: [MouseTracker.Button: CGMouseButton] = [.left: .left, .right: .right, .middle: .center]
+        guard let event = CGEvent(mouseEventSource: eventSource, mouseType: type,
+                                  mouseCursorPosition: mouse.position, mouseButton: buttons[button]!) else { return }
+        event.setIntegerValueField(.mouseEventClickState, value: Int64(clicks))
+        event.post(tap: .cghidEventTap)
+    }
+
+    /// The tablet can no longer say that a key or button went up.
+    private func releaseHeldInput() {
+        keyboard.releaseAll()
+        mouse.releaseAll().forEach(perform)
     }
 
     // MARK: - 1-Finger Gesture State Machine

@@ -118,6 +118,22 @@ final class StreamingServerAdmissionTests: XCTestCase {
         XCTAssertNotEqual(secret, challenge)
     }
 
+    func testMouseMessagesArriveOnceTheTabletHasAsked() async throws {
+        let (server, port) = try await makeServer()
+        defer { server.stop() }
+        let arrived = expectation(description: "the mouse message")
+        server.onMouse = { message in
+            XCTAssertEqual(message, MouseMessage(x: 0.5, y: 0.25, buttons: 2, wheelX: -1, wheelY: 2))
+            arrived.fulfill()
+        }
+        let tablet = Client(host: "127.0.0.1", port: port)
+        tablet.send(Data([8, 25]))
+        try await eventually("the Mac says it takes them") { tablet.received.last == 25 }
+        tablet.send(Data([26, 2, 0, 0, 0, 63, 0, 0, 128]))
+        tablet.send(Data([62, 0, 0, 128, 191, 0, 0, 0, 64]))
+        await fulfillment(of: [arrived], timeout: 5)
+    }
+
     /// Greets the server the encrypted way and waits for its answer.
     private func greet(_ client: Client, _ magic: [UInt8], token: Data) async throws -> SecureChannel {
         let key = P256.KeyAgreement.PrivateKey()
