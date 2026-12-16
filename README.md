@@ -28,7 +28,7 @@
 
 ## About
 
-Main Screen makes an Android tablet the primary or secondary display of a Mac, over a USB-C cable or over the network. It can be the only screen of a Mac without a monitor, such as a Mac mini, or an extra one beside your monitor. Together with [Tailscale](https://tailscale.com) it also works as a remote desktop, so you can use the Mac from somewhere else.
+Main Screen makes an Android tablet the primary or secondary display of a Mac, over a USB-C cable or over the network. It can be the only screen of a Mac without a monitor, such as a Mac mini, or an extra one beside your monitor. Together with [Tailscale](https://tailscale.com) it also works as a remote desktop, so you can use the Mac from somewhere else. The tablet can play the Mac's sound too.
 
 What it adds to Side Screen:
 
@@ -36,7 +36,7 @@ What it adds to Side Screen:
 - **Typing from the tablet.** The tablet's keyboard types on the Mac, with a row for ⌘, ⌥, ⌃, arrows and function keys.
 - **Sound on the tablet.** The tablet is on the Mac's list of sound outputs, next to speakers and earphones, and has a speaker button.
 - **Encrypted network connections.** Video, touch and typing are encrypted when both apps support it. The pairing key is not sent when connecting.
-- **Remote desktop over Tailscale.** See, touch and type on the Mac when you are away from it.
+- **Remote desktop over Tailscale.** See, hear, touch and type on the Mac when you are away from it.
 - **Several saved Macs** on one tablet, each with its own Connect button.
 - **A log that survives restarts** and says why USB is not connecting.
 
@@ -233,6 +233,17 @@ The Mac's auth token resets when you click **Reset Token (forget all)** or reins
 <summary><strong>Tablet goes black whenever an app is fullscreen on the Mac</strong></summary>
 
 This is macOS, not the stream: with **"Displays have separate Spaces"** turned off, macOS blanks every other display — including the virtual one the tablet shows — as soon as any app enters fullscreen. Turn it on in **System Settings → Desktop & Dock → Mission Control → Displays have separate Spaces**, then log out and back in. The Mac app shows a warning in its Status panel when this setting is off.
+</details>
+
+<details>
+<summary><strong>No sound on the tablet</strong></summary>
+
+- Both apps have to be versions with sound, and the Mac needs macOS 14.2 or later. The speaker button and the **Tablet (Main Screen)** output appear once such a tablet has connected.
+- Choose **Tablet (Main Screen)** in **System Settings → Sound → Output**, or tap the speaker button.
+- Allow Main Screen in **System Settings → Privacy & Security → Screen & System Audio Recording**.
+- Turn up the media volume on the tablet.
+
+The Mac stays silent when the connection to the tablet drops, so that it does not suddenly play out loud. Choose another output to hear the Mac itself again.
 </details>
 
 <details>
