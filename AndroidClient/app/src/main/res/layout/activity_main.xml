@@ -265,7 +265,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Turn your tablet into a second display"
+                android:text="Turn your tablet into a primary or secondary display"
                 android:textColor="#999999"
                 android:textSize="14sp"
                 android:gravity="center"
