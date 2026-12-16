@@ -74,6 +74,12 @@ class StreamClient(
     /** Invoked when the server confirms the stream codec (true = HEVC). */
     var onCodecSelected: ((Boolean) -> Unit)? = null
 
+    /** Whether the Mac lets this tablet type. Never called by Macs that cannot. */
+    var onTypingStatus: ((TypingStatus) -> Unit)? = null
+
+    /** Goes with everything typed, see TypingCodec on the Mac. */
+    @Volatile private var typingSecret: ByteArray? = null
+
     /** Stream codec for sync-frame parsing. HEVC unless the server says otherwise. */
     @Volatile var streamCodecIsHevc = true
         private set
@@ -182,6 +188,7 @@ class StreamClient(
         advertiseDesktopGeometrySupport() // Likewise
         advertiseIdentity() // Likewise: the Mac picks this tablet's profile when type 8 lands
         advertiseFrameMetadataSupport()
+        outputStream?.writeByte(TypingWire.MESSAGE_REQUEST) // Macs that predate it skip the byte
     }
 
     /** Reports the connection and receives until it ends. */
@@ -651,6 +658,13 @@ class StreamClient(
                             onCodecSelected?.invoke(streamCodecIsHevc)
                         }
 
+                        TypingWire.MESSAGE_STATUS -> {
+                            val status = TypingStatus.of(input.readUnsignedByte())
+                            typingSecret = ByteArray(TypingWire.SECRET_LENGTH).also { input.readFully(it) }
+                            diagLog("Typing on the Mac: $status")
+                            onTypingStatus?.invoke(status)
+                        }
+
                         MESSAGE_REPLACED -> {
                             sessionEnd = SessionEnd.REPLACED
                             diagLog("Another tablet has taken over")
@@ -707,6 +721,38 @@ class StreamClient(
                     }
                     buffer.putInt(action)
                     out.write(buffer.array())
+                    out.flush()
+                }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /** Asks whether typing is allowed; the answer comes through [onTypingStatus]. */
+    fun requestTyping() = sendTyping(byteArrayOf(TypingWire.MESSAGE_REQUEST.toByte()))
+
+    fun sendText(text: String) {
+        val secret = typingSecret ?: return
+        if (text.isNotEmpty()) sendTyping(TypingWire.encodeText(secret, text))
+    }
+
+    /** @param key an ASCII character or one of [MacKey] */
+    fun sendKey(
+        key: Int,
+        modifiers: Int,
+        action: Int,
+    ) {
+        val secret = typingSecret ?: return
+        sendTyping(TypingWire.encodeKey(secret, key, modifiers, action))
+    }
+
+    /** On the touch thread, so that clicks and keys arrive in the order they were made. */
+    private fun sendTyping(message: ByteArray) {
+        if (!isConnected) return
+        touchScope.launch {
+            try {
+                socket?.getOutputStream()?.let { out ->
+                    out.write(message)
                     out.flush()
                 }
             } catch (_: Exception) {

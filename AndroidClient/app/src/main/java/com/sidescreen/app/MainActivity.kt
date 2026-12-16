@@ -18,6 +18,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.SurfaceHolder
@@ -57,6 +58,7 @@ class MainActivity : AppCompatActivity() {
     private val cameraPerm by lazy { CameraPermissionManager(this) }
     private lateinit var binding: ActivityMainBinding
     private lateinit var prefs: PreferencesManager
+    private lateinit var typing: TypingController
     private var videoDecoder: VideoDecoder? = null
     private var streamClient: StreamClient? = null
 
@@ -149,6 +151,7 @@ class MainActivity : AppCompatActivity() {
         setupUI()
         setupDraggableOverlay()
         setupSettingsButton()
+        setupTyping()
         restoreOverlayPosition()
         restoreSettingsButtonPosition()
         startChecklistUpdates()
@@ -403,10 +406,12 @@ class MainActivity : AppCompatActivity() {
 
         binding.surfaceView.setOnTouchListener { view, event ->
             if (demoActive) showDemoTouchHint(event) else handleTouch(view, event)
+            typing.onStreamTouch(event)
             true
         }
         binding.textureView.setOnTouchListener { view, event ->
             if (demoActive) showDemoTouchHint(event) else handleTouch(view, event)
+            typing.onStreamTouch(event)
             true
         }
     }
@@ -908,6 +913,32 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateSettingsButtonOpacity(opacity: Float) {
         binding.settingsButton.alpha = opacity
+        binding.keyboardButton.alpha = opacity
+    }
+
+    private fun setupTyping() {
+        typing =
+            TypingController(window, binding, { streamClient }) {
+                updateKeyboardButton()
+                // Showing the keyboard can bring the system bars back.
+                if (isStreamingUi && !typing.isOpen) enableFullscreenMode()
+            }
+        binding.keyboardButton.setOnClickListener { typing.toggle() }
+    }
+
+    /** Next to the settings icon, and hidden with it. */
+    private fun updateKeyboardButton() {
+        val show = isConnected && typing.isSupported && !typing.isOpen
+        binding.keyboardButton.visibility =
+            if (show && binding.settingsButton.visibility == View.VISIBLE) View.VISIBLE else View.GONE
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        (isConnected && typing.onKey(event)) || super.dispatchKeyEvent(event)
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) typing.onWindowFocusLost()
     }
 
     private fun setupSettingsButton() {
@@ -924,7 +955,9 @@ class MainActivity : AppCompatActivity() {
             this,
             object : androidx.activity.OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
-                    if (isStreamingUi && prefs.hideSettingsButton &&
+                    if (typing.isOpen) {
+                        typing.close()
+                    } else if (isStreamingUi && prefs.hideSettingsButton &&
                         binding.settingsButton.visibility != View.VISIBLE
                     ) {
                         revealSettingsButtonTemporarily()
@@ -944,6 +977,7 @@ class MainActivity : AppCompatActivity() {
     private fun applySettingsButtonVisibility() {
         binding.settingsButton.visibility =
             if (prefs.hideSettingsButton) View.GONE else View.VISIBLE
+        updateKeyboardButton()
     }
 
     private val revealHandler = Handler(Looper.getMainLooper())
@@ -951,11 +985,13 @@ class MainActivity : AppCompatActivity() {
         Runnable {
             if (isStreamingUi && prefs.hideSettingsButton) {
                 binding.settingsButton.visibility = View.GONE
+                updateKeyboardButton()
             }
         }
 
     private fun revealSettingsButtonTemporarily() {
         binding.settingsButton.visibility = View.VISIBLE
+        updateKeyboardButton()
         revealHandler.removeCallbacks(hideSettingsButtonRunnable)
         revealHandler.postDelayed(hideSettingsButtonRunnable, 5_000L)
     }
@@ -1079,6 +1115,17 @@ class MainActivity : AppCompatActivity() {
         // Reset any absolute positioning that might have been set
         binding.settingsButton.translationX = 0f
         binding.settingsButton.translationY = 0f
+
+        // The keyboard icon stands beside it, on the side with room.
+        val keyboardId = binding.keyboardButton.id
+        val gap = (12 * resources.displayMetrics.density).toInt()
+        constraintSet.clear(keyboardId, ConstraintSet.START)
+        constraintSet.clear(keyboardId, ConstraintSet.END)
+        if (position in listOf(1, 3, 4, 5, 6)) {
+            constraintSet.connect(keyboardId, ConstraintSet.START, buttonId, ConstraintSet.END, gap)
+        } else {
+            constraintSet.connect(keyboardId, ConstraintSet.END, buttonId, ConstraintSet.START, gap)
+        }
 
         constraintSet.applyTo(constraintLayout)
     }
@@ -1291,6 +1338,10 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread { updateResolutionOverlay() }
         }
 
+        client.onTypingStatus = { status ->
+            runOnUiThread { if (client === streamClient && !client.isClosed) typing.onStatus(status) }
+        }
+
         client.onCodecSelected = { isHevc -> onStreamCodecSelected(isHevc) }
 
         client.onDisplaySize = { width, height, rotation, flipHorizontal, flipVertical ->
@@ -1350,6 +1401,7 @@ class MainActivity : AppCompatActivity() {
             }
         } else {
             stopPingTimer()
+            typing.onDisconnected()
             disableFullscreenMode()
             resetOrientationToSensor()
             binding.settingsPanel.visibility = View.VISIBLE
