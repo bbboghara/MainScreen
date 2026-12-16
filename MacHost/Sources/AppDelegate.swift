@@ -926,7 +926,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             autoQuality = nil
         }
         return (
-            autoQuality.map { Int($0.mbps.rounded()) } ?? quality.bitrate, quality.quality,
+            autoQuality.map { Int($0.mbps.rounded()) } ?? quality.bitrate,
+            // With Auto, only the bitrate limits how clear a picture gets.
+            autoQuality == nil ? quality.quality : "high",
             gamingBoost, autoQuality?.frameRate ?? quality.refreshRate)
     }
 

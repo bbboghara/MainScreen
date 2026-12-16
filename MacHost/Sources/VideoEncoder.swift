@@ -104,7 +104,7 @@ class VideoEncoder {
         setupCompressionSession()
     }
 
-    /// The average alone changes nothing: next to the quality value, the encoder
+    /// The average alone changes nothing: next to a quality value, the encoder
     /// puts out the same at 5 and at 1000 Mbps. Only DataRateLimits holds it.
     @discardableResult
     private func setBitrate(on session: VTCompressionSession) -> OSStatus {
@@ -114,6 +114,19 @@ class VideoEncoder {
         let seconds = 0.5
         let limit = [Double(bitrateBps) / 8 * seconds, seconds] as CFArray
         return VTSessionSetProperty(session, key: kVTCompressionPropertyKey_DataRateLimits, value: limit)
+    }
+
+    /// The clearest a picture may get. Where the bitrate does not allow that, the
+    /// encoder goes lower frame by frame, and returns once the screen is still.
+    /// The QPs give the sizes that the quality values gave without a limit.
+    static func sharpness(quality: String, gamingBoost: Bool) -> (minimumQP: Int, quality: Double) {
+        if gamingBoost { return (40, 0.3) }
+        switch quality {
+        case "low": return (26, 0.65)
+        case "medium": return (18, 0.8)
+        case "high": return (12, 0.9)
+        default: return (33, 0.5)
+        }
     }
 
     /// Seconds between whole pictures. They are large, so a slow link gets them
@@ -186,19 +199,12 @@ class VideoEncoder {
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_MaxFrameDelayCount, value: 0 as CFNumber)
 
         // Quality based on preset
-        let qualityValue: Float
-        if gamingBoost {
-            qualityValue = 0.3  // Ultra low quality for maximum speed
-        } else {
-            qualityValue = switch quality {
-            case "ultralow": 0.5  // Still fast but better text readability
-            case "low": 0.65
-            case "medium": 0.8   // Sharp text for productivity
-            case "high": 0.9     // Very sharp, higher bitrate
-            default: 0.5
-            }
+        let sharpness = Self.sharpness(quality: quality, gamingBoost: gamingBoost)
+        // With a data limit the encoder ignores Quality, but not the lowest QP.
+        if VTSessionSetProperty(
+            session, key: kVTCompressionPropertyKey_MinAllowedFrameQP, value: sharpness.minimumQP as CFNumber) != noErr {
+            VTSessionSetProperty(session, key: kVTCompressionPropertyKey_Quality, value: sharpness.quality as CFNumber)
         }
-        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_Quality, value: qualityValue as CFNumber)
 
         // Use VBR (variable bitrate) instead of CBR for burst capacity during fast scene changes
         // CBR causes over-quantization (blocky artifacts) when scene complexity spikes
