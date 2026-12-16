@@ -45,6 +45,11 @@ private enum WireMessage {
     /// The last thing sent before the connection closes, so an app that does
     /// not know it disconnects as it would have anyway.
     static let replaced: UInt8 = 19
+    /// Client→server, payload-free: "do you take mouse messages?" The same byte
+    /// back means yes; sent ONLY to clients that asked.
+    static let mouseSupport: UInt8 = 25
+    /// Client→server, MouseMessage. Sent ONLY to Macs that said yes.
+    static let mouse: UInt8 = 26
     // 27–31: typing. Control characters on purpose: they do not occur in the
     // text of an HTTP request that reaches this port by mistake.
     /// Client→server, payload-free: "may I type?" Asked on connecting and
@@ -227,6 +232,7 @@ class StreamingServer {
     /// See TypingStatus.of.
     var openAdbAttached = false
     var accessibilityGranted: () -> Bool = { AXIsProcessTrusted() }
+    var onMouse: ((MouseMessage) -> Void)?
     var onStats: ((Double, Double) -> Void)?
     var onKeyframeRequested: ((Bool) -> Void)?
     /// The listener broke, during start() or later: no tablet can connect.
@@ -1229,6 +1235,18 @@ class StreamingServer {
                         // tablet's profile applies on its next connection.
                         debugLog("Identity arrived after startup — profile applies on next connect")
                     }
+                }
+
+            case WireMessage.mouseSupport:
+                consumeInputBytes(1)
+                transmit(Data([WireMessage.mouseSupport]), on: connection)
+
+            case WireMessage.mouse:
+                guard inputBuffer.count > MouseMessage.length else { return }
+                let body = Data(inputBuffer.dropFirst().prefix(MouseMessage.length))
+                consumeInputBytes(1 + MouseMessage.length)
+                if touchEnabled, let message = MouseMessage.parse(body) {
+                    DispatchQueue.main.async { [weak self] in self?.onMouse?(message) }
                 }
 
             case WireMessage.typingRequest:
