@@ -88,6 +88,10 @@ class StreamClient(
     /** Goes with everything typed, see TypingCodec on the Mac. */
     @Volatile private var typingSecret: ByteArray? = null
 
+    /** Whether the Mac takes mouse messages; older ones only know touches. */
+    @Volatile var macTakesMouse = false
+        private set
+
     /** Stream codec for sync-frame parsing. HEVC unless the server says otherwise. */
     @Volatile var streamCodecIsHevc = true
         private set
@@ -197,13 +201,16 @@ class StreamClient(
         greeting?.let { outputStream?.write(it) }
         streamCodecIsHevc = true
         codecNegotiated = false
+        macTakesMouse = false
         prepareAdvertisements()
         advertiseAvcOnlyIfNeeded() // MUST precede type 8: type 8 can trigger the server's early protocol finish
         advertiseDecoderLimits() // Also before type 8, for the same reason
         advertiseDesktopGeometrySupport() // Likewise
         advertiseIdentity() // Likewise: the Mac picks this tablet's profile when type 8 lands
         advertiseFrameMetadataSupport()
-        outputStream?.writeByte(TypingWire.MESSAGE_REQUEST) // Macs that predate it skip the byte
+        // Macs that predate these two skip the bytes.
+        outputStream?.writeByte(TypingWire.MESSAGE_REQUEST)
+        outputStream?.writeByte(MouseWire.MESSAGE_SUPPORT)
     }
 
     /** Reports the connection and receives until it ends. */
@@ -793,6 +800,10 @@ class StreamClient(
                             onTypingAnswer(status, extra)
                         }
 
+                        MouseWire.MESSAGE_SUPPORT -> {
+                            macTakesMouse = true
+                        }
+
                         MESSAGE_REPLACED -> {
                             sessionEnd = SessionEnd.REPLACED
                             diagLog("Another tablet has taken over")
@@ -869,16 +880,16 @@ class StreamClient(
         if (tokens.isEmpty()) {
             onTypingStatus?.invoke(TypingStatus.NOT_PAIRED)
         } else {
-            sendTyping(TypingWire.encodeProofs(tokens, extra))
+            sendInput(TypingWire.encodeProofs(tokens, extra))
         }
     }
 
     /** Asks whether typing is allowed; the answer comes through [onTypingStatus]. */
-    fun requestTyping() = sendTyping(byteArrayOf(TypingWire.MESSAGE_REQUEST.toByte()))
+    fun requestTyping() = sendInput(byteArrayOf(TypingWire.MESSAGE_REQUEST.toByte()))
 
     fun sendText(text: String) {
         val secret = typingSecret ?: return
-        if (text.isNotEmpty()) sendTyping(TypingWire.encodeText(secret, text))
+        if (text.isNotEmpty()) sendInput(TypingWire.encodeText(secret, text))
     }
 
     /** @param key an ASCII character or one of [MacKey] */
@@ -888,11 +899,19 @@ class StreamClient(
         action: Int,
     ) {
         val secret = typingSecret ?: return
-        sendTyping(TypingWire.encodeKey(secret, key, modifiers, action))
+        sendInput(TypingWire.encodeKey(secret, key, modifiers, action))
     }
 
+    fun sendMouse(
+        x: Float,
+        y: Float,
+        buttons: Int,
+        wheelX: Float,
+        wheelY: Float,
+    ) = sendInput(MouseWire.encode(x, y, buttons, wheelX, wheelY))
+
     /** On the touch thread, so that clicks and keys arrive in the order they were made. */
-    private fun sendTyping(message: ByteArray) {
+    private fun sendInput(message: ByteArray) {
         if (!isConnected) return
         touchScope.launch {
             try {
