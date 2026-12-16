@@ -47,8 +47,8 @@ import java.net.Socket
 
 private fun mainDiag(msg: String) = DiagLog.log("MA", msg)
 
-private const val MAC_APP_URL = "https://sidescreen.dev"
-private const val REPORT_PROBLEM_URL = "https://github.com/tranvuongquocdat/SideScreen/issues/new/choose"
+private const val MAC_APP_URL = "https://github.com/bbboghara/MainScreen#installation"
+private const val REPORT_PROBLEM_URL = "https://github.com/bbboghara/MainScreen/issues/new/choose"
 
 class MainActivity : AppCompatActivity() {
     private lateinit var wirelessController: WirelessTabController
@@ -464,7 +464,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(MAC_APP_URL)))
             } catch (_: Exception) {
-                showError("Open $MAC_APP_URL in a browser to download the Mac app.")
+                showError("Open $MAC_APP_URL in a browser to get the Mac app.")
             }
         }
         binding.reportProblemLink.setOnClickListener {
