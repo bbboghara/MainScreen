@@ -157,6 +157,57 @@
             android:tint="#FFFFFF" />
     </androidx.cardview.widget.CardView>
 
+    <!-- Keyboard Button -->
+    <androidx.cardview.widget.CardView
+        android:id="@+id/keyboardButton"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:contentDescription="Keyboard"
+        android:elevation="8dp"
+        android:visibility="gone"
+        app:cardCornerRadius="28dp"
+        app:cardBackgroundColor="#CC000000"
+        app:layout_constraintTop_toTopOf="@id/settingsButton"
+        app:layout_constraintBottom_toBottomOf="@id/settingsButton"
+        app:layout_constraintEnd_toStartOf="@id/settingsButton">
+
+        <ImageView
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:layout_gravity="center"
+            android:src="@drawable/ic_keyboard" />
+    </androidx.cardview.widget.CardView>
+
+    <!-- Typing: what the on-screen keyboard types into, and the row of Mac keys -->
+    <com.sidescreen.app.TypingView
+        android:id="@+id/typingView"
+        android:layout_width="1dp"
+        android:layout_height="1dp"
+        android:focusable="false"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintStart_toStartOf="parent" />
+
+    <HorizontalScrollView
+        android:id="@+id/keyBar"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:background="#E61C1C1E"
+        android:clipToPadding="false"
+        android:elevation="12dp"
+        android:padding="6dp"
+        android:scrollbars="none"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent">
+
+        <LinearLayout
+            android:id="@+id/keyBarRow"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal" />
+    </HorizontalScrollView>
+
     <!-- Modern Connection Panel -->
     <androidx.cardview.widget.CardView
         android:id="@+id/settingsPanel"
