@@ -101,11 +101,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         // Periodic status refresh for the per-mode checklist (ADB / WiFi / Listening IP).
-        statusRefreshTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+        // In the common modes: a scheduled timer stands still while a menu is open or something is dragged.
+        let refresh = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.refreshStatusIndicators()
             }
         }
+        RunLoop.main.add(refresh, forMode: .common)
+        statusRefreshTimer = refresh
         // Initial refresh so the UI isn't blank for 2 seconds.
         Task { @MainActor in
             refreshStatusIndicators()
@@ -318,7 +321,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             settings.$clientLink.map { _ in }.eraseToAnyPublisher(),
             settings.$clientAdbLink.map { _ in }.eraseToAnyPublisher()
         )
-        .debounce(for: .milliseconds(250), scheduler: RunLoop.main)
+        // Not RunLoop.main: that waits for an open menu or a drag to end, and
+        // the tablet may have just moved from the cable to a slow network.
+        .debounce(for: .milliseconds(250), scheduler: DispatchQueue.main)
         .sink { [weak self] in self?.applyQuality() }
         .store(in: &cancellables)
 
@@ -722,6 +727,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                     self.autoQuality = nil
                     self.settings.clientAdbLink = nil
                     self.settings.clientLink = link
+                    self.applyQuality()
                     if link == .usb {
                         self.usbSession += 1
                         self.usbClientName = name
