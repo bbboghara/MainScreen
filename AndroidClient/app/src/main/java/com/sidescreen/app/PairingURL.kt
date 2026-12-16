@@ -8,6 +8,7 @@ object PairingURL {
         val host: String,
         val port: Int,
         val token: ByteArray,
+        /** Blank when the QR has no name. */
         val macName: String,
         /** Other addresses of the same Mac (its VPN address, for one), tried next to [host]. */
         val altHosts: List<String> = emptyList(),
@@ -50,7 +51,7 @@ object PairingURL {
                 return null
             }
         if (token.size != 32) return null
-        val name = uri.getQueryParameter("name") ?: "Mac"
+        val name = uri.getQueryParameter("name").orEmpty().trim()
         return Parsed(host, port, token, name, parseAltHosts(uri.getQueryParameter("alt"), host))
     }
 }

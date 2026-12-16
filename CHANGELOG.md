@@ -9,8 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Android: more than one saved Mac.** The Wireless tab lists every Mac the tablet is paired with, each with Connect, Rename and Delete. A Mac that sends no name asks for one.
+
 ### Changed
 - **License: GPL-3.0.** From here on Side Screen is released under the GNU General Public License v3.0. Versions up to and including 1.3.0 stay under the MIT License.
+
+### Fixed
+- **Android: a saved Mac no longer gets lost.** Deleting one asks first, and a failed connection or a blocked camera leaves the list on screen, with Try again next to it. A QR code that leads nowhere no longer replaces a pairing that works.
+- **Android: pairing with a code keeps both the local and the Tailscale address.** It used to leave only the one that was typed.
 
 ### Planned
 - mDNS auto-discovery for wireless mode

@@ -180,34 +180,30 @@ class MainActivity : AppCompatActivity() {
                         connecting = binding.wirelessConnecting,
                         firstTime = binding.wirelessFirstTime,
                         connected = binding.wirelessConnected,
-                        pairedIdle = binding.wirelessPairedIdle,
+                        savedMacs = binding.wirelessSavedMacs,
+                        savedMacsList = binding.wirelessSavedMacsList,
                         repair = binding.wirelessTokenMismatch,
                         permDenied = binding.wirelessPermDenied,
                         scanButton = binding.wirelessScanButton,
                         rescanButton = binding.wirelessRescanButton,
+                        addScanButton = binding.wirelessAddScanButton,
                         enterCodeButton = binding.wirelessEnterCodeButton,
                         repairEnterCodeButton = binding.wirelessRepairEnterCodeButton,
                         permDeniedEnterCodeButton = binding.wirelessPermDeniedEnterCodeButton,
-                        disconnectButton = binding.wirelessDisconnectButton,
-                        forgetButton = binding.wirelessForgetButton,
-                        reconnectButton = binding.wirelessReconnectButton,
-                        idleForgetButton = binding.wirelessIdleForgetButton,
+                        addEnterCodeButton = binding.wirelessAddEnterCodeButton,
+                        retryButton = binding.wirelessRetryButton,
                         openSettingsButton = binding.wirelessOpenSettingsButton,
                         connectedMacName = binding.connectedMacName,
                         connectedMacIp = binding.connectedMacIp,
                         connectingLabel = binding.connectingLabel,
                         connectingSubtitle = binding.connectingSubtitle,
-                        idleMacName = binding.idleMacName,
-                        idleMacIp = binding.idleMacIp,
                         repairTitle = binding.repairTitle,
                         repairMessage = binding.repairMessage,
                     ),
                 storage = pairedHostStorage,
                 cameraPerm = cameraPerm,
-                onConnectRequested = { host, port, token, deviceName, macName, altHosts ->
-                    connectWireless(host, port, token, deviceName, macName, altHosts)
-                },
-                onCodePairRequested = { showCodePairingDialog() },
+                onConnectRequested = { mac, deviceName -> connectWireless(mac, deviceName) },
+                onCodePairRequested = { prefill -> showCodePairingDialog(prefill) },
             )
         wirelessController.bind()
         binding.wirelessDisconnectButton.setOnClickListener { disconnect() }
@@ -1265,14 +1261,9 @@ class MainActivity : AppCompatActivity() {
                     // For wireless mode, transition controller to CONNECTED here —
                     // not in MainActivity.connectWireless's coroutine after the
                     // receive loop returns (that runs AFTER disconnect, causing
-                    // a stale CONNECTED transition that hides the PAIRED_IDLE UI).
+                    // a stale CONNECTED transition that hides the saved Macs).
                     if (prefs.connectionMode == ConnectionMode.WIRELESS) {
-                        val entry = pairedHostStorage.load()
-                        wirelessController.onConnectSuccess(
-                            entry?.macName ?: "Mac",
-                            // The address that answered, which is the VPN one away from home.
-                            streamClient?.connectedHost ?: entry?.host ?: "—",
-                        )
+                        wirelessController.onConnectSuccess(streamClient?.connectedHost)
                     }
                 } else {
                     stopPingTimer()
@@ -1289,7 +1280,7 @@ class MainActivity : AppCompatActivity() {
                     )
                     if (mode == ConnectionMode.WIRELESS) {
                         // Don't restart checklist (it conflicts with wireless on Mac).
-                        // Tell wireless controller to show the idle/reconnect UI.
+                        // Tell wireless controller to show the saved Macs.
                         wirelessController.onStreamDisconnected()
                     } else {
                         log("📋 Restarting checklist updates")
@@ -1336,18 +1327,17 @@ class MainActivity : AppCompatActivity() {
      * a camera. On success the Mac issues the real token and we connect through
      * the same path as a QR scan.
      */
-    private fun showCodePairingDialog() {
+    private fun showCodePairingDialog(prefill: SavedMac?) {
         val view = layoutInflater.inflate(R.layout.dialog_code_pairing, null)
         val hostField = view.findViewById<android.widget.EditText>(R.id.codePairHost)
         val portField = view.findViewById<android.widget.EditText>(R.id.codePairPort)
         val codeField = view.findViewById<android.widget.EditText>(R.id.codePairCode)
         val errorText = view.findViewById<android.widget.TextView>(R.id.codePairError)
 
-        // Re-pair convenience: prefill the last paired Mac so only the fresh
-        // code needs typing.
-        pairedHostStorage.load()?.let { cached ->
-            hostField.setText(cached.host)
-            portField.setText(cached.port.toString())
+        // Pairing a known Mac again: only the fresh code needs typing.
+        prefill?.let {
+            hostField.setText(it.host)
+            portField.setText(it.port.toString())
         }
 
         val dialog =
@@ -1444,20 +1434,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun connectWireless(
-        host: String,
-        port: Int,
-        token: ByteArray,
+        mac: SavedMac,
         deviceName: String,
-        macName: String,
-        altHosts: List<String> = emptyList(),
     ) {
         stopDemo() // a real connection (incl. wireless auto-reconnect) takes over the decoder
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                log("Connecting wirelessly to $host:$port...")
-                streamClient = StreamClient(host, port, applicationContext, altHosts)
+                log("Connecting wirelessly to ${mac.host}:${mac.port}...")
+                streamClient = StreamClient(mac.host, mac.port, applicationContext, mac.altHosts)
                 setupStreamClientCallbacks()
-                streamClient?.connectWireless(token, deviceName)
+                streamClient?.connectWireless(mac.token, deviceName)
                 // NOTE: onConnectSuccess is fired from the onConnectionStatus(true)
                 // listener (above) right after handshake OK — not here. This line
                 // would otherwise run AFTER the receive loop exits, i.e. AFTER

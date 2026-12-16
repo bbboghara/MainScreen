@@ -627,79 +627,7 @@
                         style="?attr/materialButtonOutlinedStyle"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="Disconnect"
-                        android:layout_marginBottom="8dp" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/wirelessForgetButton"
-                        style="?attr/materialButtonOutlinedStyle"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="Forget this Mac"
-                        android:textColor="#fca5a5"
-                        app:strokeColor="#7f1d1d" />
-                </LinearLayout>
-
-                <!-- State: Paired idle (after explicit Disconnect) -->
-                <LinearLayout
-                    android:id="@+id/wirelessPairedIdle"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="16dp"
-                    android:background="@drawable/instruction_bg"
-                    android:layout_marginBottom="20dp"
-                    android:visibility="gone">
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="○ Disconnected"
-                        android:textColor="#888888"
-                        android:textSize="14sp"
-                        android:textStyle="bold"
-                        android:gravity="center"
-                        android:layout_marginBottom="8dp" />
-
-                    <TextView
-                        android:id="@+id/idleMacName"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="Mac"
-                        android:textColor="#FFFFFF"
-                        android:textSize="16sp"
-                        android:textStyle="bold"
-                        android:gravity="center" />
-
-                    <TextView
-                        android:id="@+id/idleMacIp"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="—"
-                        android:textColor="#888888"
-                        android:textSize="12sp"
-                        android:gravity="center"
-                        android:layout_marginBottom="16dp" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/wirelessReconnectButton"
-                        android:layout_width="match_parent"
-                        android:layout_height="56dp"
-                        android:text="Reconnect"
-                        android:textSize="16sp"
-                        app:cornerRadius="16dp"
-                        app:backgroundTint="#4CAF50"
-                        android:textColor="#FFFFFF"
-                        android:layout_marginBottom="8dp" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/wirelessIdleForgetButton"
-                        style="?attr/materialButtonOutlinedStyle"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="Forget this Mac"
-                        android:textColor="#fca5a5"
-                        app:strokeColor="#7f1d1d" />
+                        android:text="Disconnect" />
                 </LinearLayout>
 
                 <!-- State 4: Token mismatch / re-pair -->
@@ -735,13 +663,22 @@
                         android:layout_marginBottom="16dp" />
 
                     <com.google.android.material.button.MaterialButton
-                        android:id="@+id/wirelessRescanButton"
+                        android:id="@+id/wirelessRetryButton"
                         android:layout_width="match_parent"
                         android:layout_height="56dp"
-                        android:text="Scan QR Code"
+                        android:text="Try again"
+                        android:textSize="16sp"
                         app:cornerRadius="16dp"
                         app:backgroundTint="#4ade80"
-                        android:textColor="#000000" />
+                        android:textColor="#000000"
+                        android:layout_marginBottom="4dp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/wirelessRescanButton"
+                        style="?attr/materialButtonOutlinedStyle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Scan QR Code" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/wirelessRepairEnterCodeButton"
@@ -798,6 +735,50 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
+                        android:text="No camera? Enter code instead"
+                        android:textColor="#8ab4ff"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <!-- The saved Macs; also shown below the error and permission cards -->
+                <LinearLayout
+                    android:id="@+id/wirelessSavedMacs"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="16dp"
+                    android:background="@drawable/instruction_bg"
+                    android:layout_marginBottom="20dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Saved Macs"
+                        android:textColor="#FFFFFF"
+                        android:textSize="16sp"
+                        android:textStyle="bold"
+                        android:layout_marginBottom="8dp" />
+
+                    <LinearLayout
+                        android:id="@+id/wirelessSavedMacsList"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/wirelessAddScanButton"
+                        style="?attr/materialButtonOutlinedStyle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="Add a Mac by QR code" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/wirelessAddEnterCodeButton"
+                        style="?attr/borderlessButtonStyle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
                         android:text="No camera? Enter code instead"
                         android:textColor="#8ab4ff"
                         android:textSize="13sp" />
