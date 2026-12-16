@@ -8,7 +8,7 @@
 
 <p><em>Use your Android tablet as the main screen of a Mac mini, over USB-C or Wi-Fi</em></p>
 
-<p>Based on <a href="https://github.com/tranvuongquocdat/SideScreen">Side Screen</a> by tranvuongquocdat. Modified since December 2026, under the same GPL-3.0 license. This is not the official app: the downloads, website and support links below belong to the original.</p>
+<p>An independent app based on <a href="https://github.com/tranvuongquocdat/SideScreen">Side Screen</a> by Tran Vuong Quoc Dat, changed since December 2026 and under the same GPL-3.0 license. The original developer does not make or support Main Screen.</p>
 
 ![Swift](https://img.shields.io/badge/Swift-FA7343?style=for-the-badge&logo=swift&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)
@@ -21,20 +21,22 @@
 ---
 
 <div align="center">
-  <img src="resources/screenshots/hero_screenshot.jpeg" alt="Side Screen — Mac + Android tablet as second display" width="800"/>
+  <img src="resources/screenshots/hero_screenshot.jpeg" alt="A Mac and an Android tablet used as its display" width="800"/>
 </div>
 
 ---
 
 ## About
 
-Side Screen brings true second-display functionality to your Android tablet — over USB-C cable for the lowest latency, or wirelessly over WiFi after a one-time QR pair. Something macOS doesn't natively support either way.
+Main Screen makes an Android tablet the screen of a Mac, over a USB-C cable or over the network. It is meant for a Mac without a monitor, such as a Mac mini, that you want to see and control from the tablet.
 
-While Apple's Sidecar only works with iPads, millions of Android tablets sit unused as potential workstations. Side Screen bridges that gap with hardware-accelerated H.265 streaming, sub-16ms pipeline latency on USB, and full touch input — making your tablet feel like a real monitor, not a laggy mirror.
+What it adds to Side Screen:
 
-Built entirely open-source, Side Screen is designed to be fast, lightweight, and seamlessly integrated.
-
-For full details, features, and documentation, please visit **[sidescreen.dev](https://sidescreen.dev)**
+- **Works without a monitor.** Paired tablets can connect over Wi-Fi when the Mac has no other screen, and the tablet reconnects by itself.
+- **Typing from the tablet.** The tablet's keyboard types on the Mac, with a row for ⌘, ⌥, ⌃, arrows and function keys.
+- **Encrypted network connections.** Video, touch and typing are encrypted when both apps support it. The pairing key is not sent when connecting.
+- **Several saved Macs** on one tablet, also reachable through a VPN such as Tailscale.
+- **A log that survives restarts** and says why USB is not connecting.
 
 <p align="right"><a href="#readme-top">↑ Back to top</a></p>
 
@@ -44,7 +46,7 @@ For full details, features, and documentation, please visit **[sidescreen.dev](h
 
 ### USB-C or Wireless
 
-Two ways to connect, same picture quality. **USB-C** plugs in the cable for the lowest possible latency — adb-reverse port forwarding is set up automatically. **Wireless** lets you scan a QR code from the Mac once and the tablet auto-reconnects on every future launch over WiFi (5 GHz strongly recommended). The auth token is generated locally and stays on your Mac; reset it any time to revoke access.
+Two ways to connect, same picture quality. **USB-C** plugs in the cable for the lowest possible latency — adb-reverse port forwarding is set up automatically. **Wireless** lets you scan a QR code from the Mac once and the tablet auto-reconnects on every future launch over WiFi (5 GHz strongly recommended). Pairing gives the tablet a key made on your Mac; reset it any time to revoke access.
 
 ### Virtual Display
 
@@ -86,7 +88,7 @@ Configure resolution (up to 4K/8K), frame rate (30–120 FPS), bitrate (20–500
   <img src="resources/screenshots/android_settings.png" alt="Android — Connection Screen" height="500"/>
 </div>
 
-### Headless / portable Mac (new in 0.11.0)
+### Headless / portable Mac
 
 Run a Mac with no display of its own — a Mac Studio or Mini on the go, or a laptop in clamshell — using the tablet as its only screen. Enable Launch at Login and Auto-start streaming, and the Mac boots straight into serving the tablet, with nothing to press on the Mac.
 
@@ -107,8 +109,7 @@ Run a Mac with no display of its own — a Mac Studio or Mini on the go, or a la
 
 ## Installation
 
-- **Android**: [Get it on Google Play](https://play.google.com/store/apps/details?id=com.sidescreen.app) — updates install automatically.
-- **macOS**: Download the `.dmg` from [**GitHub Releases**](https://github.com/tranvuongquocdat/SideScreen/releases), open it, drag Side Screen to Applications. The app is signed and notarized by Apple, and checks for updates on its own. Port forwarding over USB is handled automatically by the Mac app.
+There are no ready-made downloads of Main Screen yet, so build both apps from source as below. The downloads of the original Side Screen are a different app and do not have the additions above.
 
 > **⚠️ ADB Required**
 > The Mac app needs `adb` to communicate with your Android device. If the app doesn't show "Running" after launch, you likely need to install ADB:
@@ -122,20 +123,18 @@ Run a Mac with no display of its own — a Mac Studio or Mini on the go, or a la
 >    brew install --cask android-platform-tools
 >    ```
 
-<details>
-<summary><strong>Build from source (for developers)</strong></summary>
+### Build from source
 
 ```bash
-git clone https://github.com/tranvuongquocdat/SideScreen.git
-cd SideScreen
+git clone https://github.com/bbboghara/MainScreen.git
+cd MainScreen
 
 # macOS
 cd MacHost && swift build -c release
 
-# Android
+# Android (from the top folder)
 cd AndroidClient && ./gradlew assembleDebug
 ```
-</details>
 
 ---
 
@@ -144,23 +143,23 @@ cd AndroidClient && ./gradlew assembleDebug
 ### USB mode (default — lowest latency)
 
 1. Connect tablet to Mac via **USB-C**
-2. Launch **Side Screen** on Mac (runs in menu bar — port forwarding is set up automatically)
-3. Open **Side Screen** on tablet → keep on the **USB** tab → tap **Connect**
+2. Launch **Main Screen** on Mac (runs in menu bar — port forwarding is set up automatically)
+3. Open **Main Screen** on tablet → keep on the **USB** tab → tap **Connect**
 4. Done — drag windows to your new display
 
-### Wireless mode (new in 0.8.0 — no cable)
+### Wireless mode (no cable)
 
-1. Launch **Side Screen** on Mac → toggle to the **Wireless** tab → a QR code appears
-2. Open **Side Screen** on tablet → switch to the **Wireless** tab → tap **Scan QR Code** → grant camera permission → aim at the QR on the Mac
+1. Launch **Main Screen** on Mac → toggle to the **Wireless** tab → a QR code appears
+2. Open **Main Screen** on tablet → switch to the **Wireless** tab → tap **Scan QR Code** → grant camera permission → aim at the QR on the Mac
 3. The tablet remembers the Mac. Subsequent launches auto-reconnect — no rescan.
 
-Wireless mode requires both devices to be on the same WiFi network. **5 GHz is strongly recommended** — 2.4 GHz can introduce noticeable jitter on dynamic content. If you need to revoke access, click **Reset Token (forget all)** on the Mac and re-pair each tablet.
+Wireless mode needs both devices on the same WiFi network, or on the same VPN. **5 GHz is strongly recommended** — 2.4 GHz can introduce noticeable jitter on dynamic content. If you need to revoke access, click **Reset Token (forget all)** on the Mac and re-pair each tablet.
 
 USB mode remains the lowest-latency option for drawing or fast-paced gaming. Wireless adds 10–50 ms depending on WiFi quality.
 
-### Headless mode (new in 0.11.0 — no Mac interaction)
+### Headless mode (no Mac interaction)
 
-In Settings → Startup, turn on **Launch at Login** and **Auto-start streaming on launch**, then pick the **Startup mode** (USB or Wireless). On your next login the server starts automatically — just open Side Screen on the tablet and tap Connect (USB) or Reconnect (Wireless).
+In Settings → Startup, turn on **Launch at Login** and **Auto-start streaming on launch**, then pick the **Startup mode** (USB or Wireless). On your next login the server starts automatically — just open Main Screen on the tablet and tap Connect (USB) or Reconnect (Wireless).
 
 First-time setup still needs a screen once to grant Screen Recording permission; after that the Mac runs fully headless. For wireless headless use, give the Mac a static IP or DHCP reservation, and consider enabling macOS Screen Sharing as a fallback way in.
 
@@ -181,12 +180,6 @@ First-time setup still needs a screen once to grant Screen Recording permission;
 ---
 
 ## Troubleshooting
-
-<details>
-<summary><strong>"SideScreen is damaged" on macOS</strong></summary>
-
-Versions before 1.1.0 were not notarized. Update to the latest release from [GitHub Releases](https://github.com/tranvuongquocdat/SideScreen/releases), which opens without any workaround. If you must keep an old version, run `sudo xattr -cr /Applications/SideScreen.app` once.
-</details>
 
 <details>
 <summary><strong>"Connection refused" on Android</strong></summary>
@@ -227,50 +220,21 @@ This is macOS, not the stream: with **"Displays have separate Spaces"** turned o
 <details>
 <summary><strong>Virtual display not appearing</strong></summary>
 
-Grant Screen Recording permission: **System Preferences → Privacy & Security → Screen Recording → Enable Side Screen**
+Grant Screen Recording permission: **System Preferences → Privacy & Security → Screen Recording → Enable Main Screen**
 </details>
-
----
-
-## Contributing
-
-Contributions are welcome!
-
-- ⭐ **Star** this repo to help others discover it
-- 🐛 **Report bugs** via [Issues](https://github.com/tranvuongquocdat/SideScreen/issues)
-- 💡 **Suggest features** via [Issues](https://github.com/tranvuongquocdat/SideScreen/issues)
-- 🔧 **Submit PRs** — see [CONTRIBUTING.md](CONTRIBUTING.md)
-
----
-
-## Support
-
-If Side Screen is useful to you, consider supporting development:
-
-<div align="center">
-
-[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/tranvuongqk)
-[![GitHub Sponsors](https://img.shields.io/badge/GitHub%20Sponsors-EA4AAA?style=for-the-badge&logo=github-sponsors&logoColor=white)](https://github.com/sponsors/tranvuongquocdat)
-[![VietQR](https://img.shields.io/badge/Vietnam-VietQR-DA251D?style=for-the-badge&logoColor=white)](https://sidescreen.dev/donate.html)
-
-</div>
-
-🇻🇳 Vietnamese users — scan VietQR for a local bank transfer (no international fees) at [sidescreen.dev/donate](https://sidescreen.dev/donate.html).
 
 ---
 
 ## License
 
-[GNU General Public License v3.0](LICENSE). Side Screen is free to use, change and share. If you distribute it or something built on it, that has to be under the same license, with its source code.
+[GNU General Public License v3.0](LICENSE). Main Screen is free to use, change and share. If you distribute it or something built on it, that has to be under the same license, with its source code.
 
-Versions up to and including 1.3.0 were released under the [MIT License](LICENSE-MIT), which keeps applying to those versions.
+Versions of Side Screen up to and including 1.3.0 were released under the [MIT License](LICENSE-MIT), which keeps applying to those versions.
 
 ---
 
 <div align="center">
 
-Made with ❤️ by **Tran Vuong Quoc Dat**
-
-[Report Bug](https://github.com/tranvuongquocdat/SideScreen/issues) · [Request Feature](https://github.com/tranvuongquocdat/SideScreen/issues) · [Discussions](https://github.com/tranvuongquocdat/SideScreen/discussions)
+Built on [Side Screen](https://github.com/tranvuongquocdat/SideScreen) by **Tran Vuong Quoc Dat** and its contributors.
 
 </div>

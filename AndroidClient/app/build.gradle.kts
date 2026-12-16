@@ -98,4 +98,6 @@ dependencies {
     implementation("com.google.android.play:review-ktx:2.0.2")
 
     testImplementation("junit:junit:4.13.2")
+    // android.jar only has stubs of org.json, which throw in unit tests.
+    testImplementation("org.json:json:20240303")
 }

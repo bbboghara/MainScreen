@@ -84,6 +84,23 @@ object AuthHandshake {
         return PAIR_REQ_MAGIC + codeField + byteArrayOf(nameBytes.size.toByte()) + nameBytes
     }
 
+    /** [name_len 1][name N]: what follows the encrypted handshake. */
+    fun encodeName(deviceName: String): ByteArray {
+        val nameBytes = deviceName.toByteArray(Charsets.UTF_8)
+        require(nameBytes.size in 1..64) { "deviceName UTF-8 length must be 1..64, got ${nameBytes.size}" }
+        return byteArrayOf(nameBytes.size.toByte()) + nameBytes
+    }
+
+    /** [code 8][name_len 1][name N], only ever sent encrypted. */
+    fun encodeSecurePairing(
+        code: String,
+        deviceName: String,
+    ): ByteArray {
+        val digits = code.filter { it.isDigit() }
+        require(digits.length == PAIR_CODE_LEN) { "code must be $PAIR_CODE_LEN digits, got ${digits.length}" }
+        return digits.toByteArray(Charsets.US_ASCII) + encodeName(deviceName)
+    }
+
     /**
      * Parse the 5-byte pairing response header [magic 4][status 1].
      * When status is OK the caller must then read [token 32][mac_name_len 1][mac_name M].

@@ -6,6 +6,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -13,12 +14,15 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.DataInputStream
+import java.io.EOFException
 import java.io.IOException
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 class StreamClient(
     private val host: String,
@@ -35,7 +39,32 @@ class StreamClient(
     private var socket: Socket? = null
     private var inputStream: DataInputStream? = null
     private var outputStream: java.io.DataOutputStream? = null
-    private var isConnected = false
+
+    /** The Mac proved that it is the paired one, and everything sent is encrypted. */
+    @Volatile
+    var isEncrypted = false
+        private set
+
+    @Volatile private var isConnected = false
+
+    /** The socket from before it connects, so that [close] can end an attempt that is still waiting. */
+    @Volatile private var openingSocket: Socket? = null
+    private val closed = AtomicBoolean(false)
+
+    /** A client is for one connection: once closed it stays closed. */
+    val isClosed: Boolean get() = closed.get()
+
+    /** Why the connection ended; meaningful once [onConnectionStatus] reported false. */
+    @Volatile
+    var sessionEnd = SessionEnd.LOST
+        private set
+
+    @Volatile private var connectedAt = 0L
+
+    /** How long the connection was up; set once it ended. */
+    @Volatile
+    var sessionLengthMs = 0L
+        private set
 
     // Callback includes actual frame size (may differ from buffer.size due to pooling),
     // receive timestamp, and whether the frame can restart HEVC decoding.
@@ -49,6 +78,15 @@ class StreamClient(
 
     /** Invoked when the server confirms the stream codec (true = HEVC). */
     var onCodecSelected: ((Boolean) -> Unit)? = null
+
+    /** Whether the Mac lets this tablet type. Never called by Macs that cannot. */
+    var onTypingStatus: ((TypingStatus) -> Unit)? = null
+
+    /** The keys of the Macs this tablet is paired with; over USB typing needs the right one. */
+    var pairedTokens: () -> List<ByteArray> = { emptyList() }
+
+    /** Goes with everything typed, see TypingCodec on the Mac. */
+    @Volatile private var typingSecret: ByteArray? = null
 
     /** Stream codec for sync-frame parsing. HEVC unless the server says otherwise. */
     @Volatile var streamCodecIsHevc = true
@@ -127,46 +165,69 @@ class StreamClient(
     private val touchDispatcher = touchExecutor.asCoroutineDispatcher()
     private val touchScope = CoroutineScope(touchDispatcher)
 
+    /**
+     * Connects over USB and runs until the connection ends.
+     *
+     * @throws IOException when the Mac did not answer. Over adb reverse the
+     *   connection itself always succeeds, because adb on the tablet accepts it,
+     *   so it counts only once the Mac has sent something.
+     */
     suspend fun connect() =
         withContext(Dispatchers.IO) {
-            try {
-                socket =
-                    Socket(host, port).apply {
-                        tcpNoDelay = true
-                    }
-                inputStream = DataInputStream(java.io.BufferedInputStream(socket?.getInputStream(), 65536))
-                outputStream = java.io.DataOutputStream(socket?.getOutputStream())
-                streamCodecIsHevc = true
-                codecNegotiated = false
-                prepareAdvertisements()
-                advertiseAvcOnlyIfNeeded() // MUST precede type 8: type 8 can trigger the server's early protocol finish
-                advertiseDecoderLimits() // Also before type 8, for the same reason
-                advertiseDesktopGeometrySupport() // Likewise
-                advertiseIdentity() // Likewise: the Mac picks this tablet's profile when type 8 lands
-                advertiseFrameMetadataSupport()
-                isConnected = true
-                lastKeyframeReceivedNs = 0L
-                synchronized(keyframeRequestLock) {
-                    lastKeyframeRequestNs = 0L
-                }
-
-                diagLog("Connected to $host:$port")
-                onConnectionStatus?.invoke(true)
-
-                receiveData()
-            } catch (e: Exception) {
-                Log.e(TAG, "❌ Connection error", e)
-                onConnectionStatus?.invoke(false)
-                cleanup()
-            }
+            val s = connectSocket(java.net.InetAddress.getByName(host), null, HostFallback.FULL_TIMEOUT_MS)
+            startProtocol(s)
+            val input = inputStream ?: throw IOException("closed")
+            input.mark(1)
+            if (input.read() < 0) throw EOFException("The Mac closed the connection")
+            input.reset()
+            stream()
         }
 
+    private fun startProtocol(
+        s: Socket,
+        channel: SecureChannel? = null,
+        greeting: ByteArray? = null,
+    ) {
+        s.soTimeout = SILENCE_TIMEOUT_MS
+        socket = s
+        val input = java.io.BufferedInputStream(s.getInputStream(), 65536)
+        inputStream = DataInputStream(channel?.input(input) ?: input)
+        outputStream = java.io.DataOutputStream(channel?.output(s.getOutputStream()) ?: s.getOutputStream())
+        isEncrypted = channel != null
+        greeting?.let { outputStream?.write(it) }
+        streamCodecIsHevc = true
+        codecNegotiated = false
+        prepareAdvertisements()
+        advertiseAvcOnlyIfNeeded() // MUST precede type 8: type 8 can trigger the server's early protocol finish
+        advertiseDecoderLimits() // Also before type 8, for the same reason
+        advertiseDesktopGeometrySupport() // Likewise
+        advertiseIdentity() // Likewise: the Mac picks this tablet's profile when type 8 lands
+        advertiseFrameMetadataSupport()
+        outputStream?.writeByte(TypingWire.MESSAGE_REQUEST) // Macs that predate it skip the byte
+    }
+
+    /** Reports the connection and receives until it ends. */
+    private suspend fun stream() {
+        connectedAt = SystemClock.elapsedRealtime()
+        isConnected = true
+        if (isClosed) return
+        diagLog("Connected to $connectedHost:$port, encrypted: $isEncrypted")
+        onConnectionStatus?.invoke(true)
+        receiveData()
+    }
+
     sealed class WirelessConnectError(msg: String) : Exception(msg) {
+        /** Whether the same attempt may work later. The same token would only be turned down again. */
+        val mayPass: Boolean get() = this !is TokenRejected && this !is NotEncrypted
+
         object NetworkUnreachable : WirelessConnectError("Mac unreachable — check both on same WiFi")
 
         object TokenRejected : WirelessConnectError("Token rejected — re-pair required")
 
         object ProtocolError : WirelessConnectError("Connection error, please rescan QR")
+
+        /** It did before, so this is an older Mac app, or someone in between. */
+        object NotEncrypted : WirelessConnectError("This Mac no longer encrypts the connection")
     }
 
     /**
@@ -180,10 +241,10 @@ class StreamClient(
         object CodeRejected : PairingError("Pairing code not accepted")
 
         /** The Mac runs a version that predates code pairing. */
-        object HostTooOld : PairingError("Update Side Screen on the Mac to use code pairing")
+        object HostTooOld : PairingError("Update Main Screen on the Mac to use code pairing")
     }
 
-    data class PairingSuccess(val token: ByteArray, val macName: String)
+    data class PairingSuccess(val token: ByteArray, val macName: String, val encrypted: Boolean)
 
     /**
      * Opens a TCP socket to host:port. When the Mac sits on a WiFi network's local
@@ -269,7 +330,10 @@ class StreamClient(
         timeoutMs: Int,
     ): Socket {
         val sock = Socket()
+        openingSocket = sock
         try {
+            // After openingSocket is set, so that close() ends this attempt one way or the other.
+            if (isClosed) throw IOException("closed")
             sock.tcpNoDelay = true
             network?.bindSocket(sock)
             sock.connect(java.net.InetSocketAddress(dest, port), timeoutMs)
@@ -281,13 +345,13 @@ class StreamClient(
     }
 
     private fun readFully(
-        s: Socket,
+        input: java.io.InputStream,
         buf: ByteArray,
     ): Boolean {
         var read = 0
         try {
             while (read < buf.size) {
-                val r = s.getInputStream().read(buf, read, buf.size - read)
+                val r = input.read(buf, read, buf.size - read)
                 if (r <= 0) break
                 read += r
             }
@@ -308,63 +372,97 @@ class StreamClient(
     suspend fun pairWithCode(
         code: String,
         deviceName: String,
+        mustEncrypt: Boolean,
     ): PairingSuccess =
         withContext(Dispatchers.IO) {
             Log.i(TAG, "pairWithCode: trying $host:$port (device=$deviceName)")
-            openWirelessSocket().use { s ->
-                // A silent listener (user typed the wrong port) must not hang
-                // the dialog forever: bound every blocking read.
-                s.soTimeout = PAIRING_READ_TIMEOUT_MS
+            pairEncrypted(code, deviceName)
+                ?: if (mustEncrypt) throw WirelessConnectError.NotEncrypted else pairPlain(code, deviceName)
+        }
 
-                try {
-                    s.getOutputStream().write(AuthHandshake.encodePairingRequest(code, deviceName))
-                    s.getOutputStream().flush()
-                } catch (e: IOException) {
-                    throw WirelessConnectError.NetworkUnreachable
-                }
+    /** Null when the Mac predates encryption. */
+    private fun pairEncrypted(
+        code: String,
+        deviceName: String,
+    ): PairingSuccess? {
+        openWirelessSocket().use { s ->
+            s.soTimeout = PAIRING_READ_TIMEOUT_MS
+            val greeting = greet(s, SecureHandshake.PAIR_MAGIC, SecureHandshake.NO_TOKEN)
+            val channel = (greeting as? Greeting.Encrypted)?.channel ?: return null
+            try {
+                channel.output(s.getOutputStream()).write(AuthHandshake.encodeSecurePairing(code, deviceName))
+            } catch (e: IOException) {
+                throw WirelessConnectError.NetworkUnreachable
+            }
+            return readPairingResponse(channel.input(s.getInputStream()), encrypted = true)
+        }
+    }
 
-                val header = ByteArray(5)
-                if (!readFully(s, header)) {
-                    throw WirelessConnectError.ProtocolError
-                }
-                val parsed =
-                    AuthHandshake.parsePairingResponseHeader(header)
-                        ?: throw WirelessConnectError.ProtocolError
-                when (parsed) {
-                    is AuthHandshake.PairingHeader.LegacyHost -> throw PairingError.HostTooOld
-                    is AuthHandshake.PairingHeader.Pairing -> {
-                        if (parsed.status != AuthHandshake.PairingStatus.OK) {
-                            throw PairingError.CodeRejected
-                        }
-                    }
-                }
+    private fun pairPlain(
+        code: String,
+        deviceName: String,
+    ): PairingSuccess =
+        openWirelessSocket().use { s ->
+            // A silent listener (user typed the wrong port) must not hang
+            // the dialog forever: bound every blocking read.
+            s.soTimeout = PAIRING_READ_TIMEOUT_MS
+            try {
+                s.getOutputStream().write(AuthHandshake.encodePairingRequest(code, deviceName))
+                s.getOutputStream().flush()
+            } catch (e: IOException) {
+                throw WirelessConnectError.NetworkUnreachable
+            }
+            readPairingResponse(s.getInputStream(), encrypted = false)
+        }
 
-                val token = ByteArray(32)
-                val nameLenBuf = ByteArray(1)
-                if (!readFully(s, token) || !readFully(s, nameLenBuf)) {
-                    throw WirelessConnectError.ProtocolError
+    private fun readPairingResponse(
+        input: java.io.InputStream,
+        encrypted: Boolean,
+    ): PairingSuccess {
+        val header = ByteArray(5)
+        if (!readFully(input, header)) {
+            throw WirelessConnectError.ProtocolError
+        }
+        val parsed =
+            AuthHandshake.parsePairingResponseHeader(header)
+                ?: throw WirelessConnectError.ProtocolError
+        when (parsed) {
+            is AuthHandshake.PairingHeader.LegacyHost -> throw PairingError.HostTooOld
+            is AuthHandshake.PairingHeader.Pairing -> {
+                if (parsed.status != AuthHandshake.PairingStatus.OK) {
+                    throw PairingError.CodeRejected
                 }
-                val nameLen = nameLenBuf[0].toInt() and 0xFF
-                if (nameLen !in 1..64) {
-                    throw WirelessConnectError.ProtocolError
-                }
-                val nameBuf = ByteArray(nameLen)
-                if (!readFully(s, nameBuf)) {
-                    throw WirelessConnectError.ProtocolError
-                }
-                val macName = String(nameBuf, Charsets.UTF_8)
-                Log.i(TAG, "pairWithCode: token issued by $macName")
-                PairingSuccess(token, macName)
             }
         }
+
+        val token = ByteArray(32)
+        val nameLenBuf = ByteArray(1)
+        if (!readFully(input, token) || !readFully(input, nameLenBuf)) {
+            throw WirelessConnectError.ProtocolError
+        }
+        val nameLen = nameLenBuf[0].toInt() and 0xFF
+        if (nameLen !in 1..64) {
+            throw WirelessConnectError.ProtocolError
+        }
+        val nameBuf = ByteArray(nameLen)
+        if (!readFully(input, nameBuf)) {
+            throw WirelessConnectError.ProtocolError
+        }
+        val macName = String(nameBuf, Charsets.UTF_8)
+        Log.i(TAG, "pairWithCode: token issued by $macName")
+        return PairingSuccess(token, macName, encrypted)
+    }
 
     /**
      * Wireless connect: opens TCP, performs auth handshake, then resumes the existing receive loop on success.
      * Throws WirelessConnectError on any failure.
+     *
+     * @param mustEncrypt this Mac has encrypted before, so never settle for less: that would send it the token
      */
     suspend fun connectWireless(
         token: ByteArray,
         deviceName: String,
+        mustEncrypt: Boolean,
     ) = withContext(Dispatchers.IO) {
         val plan =
             HostFallback.plan(
@@ -390,12 +488,85 @@ class StreamClient(
             }
         val s = won.connection
         connectedHost = won.host
-        Log.i(
-            TAG,
-            "connectWireless: TCP connected to ${won.host}, " +
-                "sending handshake (${37 + deviceName.toByteArray().size} bytes)",
-        )
+        Log.i(TAG, "connectWireless: TCP connected to ${won.host}")
 
+        s.soTimeout = HANDSHAKE_TIMEOUT_MS
+        val greeting =
+            try {
+                greet(s, SecureHandshake.CONNECT_MAGIC, token)
+            } catch (e: WirelessConnectError) {
+                runCatching { s.close() }
+                throw e
+            }
+        if (greeting is Greeting.Encrypted) {
+            try {
+                startProtocol(s, greeting.channel, AuthHandshake.encodeName(deviceName))
+            } catch (e: IOException) {
+                runCatching { s.close() }
+                throw WirelessConnectError.NetworkUnreachable
+            }
+            stream()
+            return@withContext
+        }
+        runCatching { s.close() }
+        if (mustEncrypt) throw WirelessConnectError.NotEncrypted
+        Log.i(TAG, "connectWireless: this Mac does not encrypt yet")
+        val plain =
+            try {
+                openSocket(won.host, HostFallback.FULL_TIMEOUT_MS)
+            } catch (e: IOException) {
+                throw WirelessConnectError.NetworkUnreachable
+            }
+        connectPlain(plain, token, deviceName)
+    }
+
+    private sealed class Greeting {
+        class Encrypted(val channel: SecureChannel) : Greeting()
+
+        /** The Mac app predates encryption, or someone wants it to look that way. */
+        object Unknown : Greeting()
+    }
+
+    /** Offers encryption. The Mac's answer also proves that it knows [token]. */
+    private fun greet(
+        s: Socket,
+        magic: ByteArray,
+        token: ByteArray,
+    ): Greeting {
+        val handshake = SecureHandshake(magic, token)
+        val header = ByteArray(5)
+        try {
+            s.getOutputStream().write(handshake.hello)
+            s.getOutputStream().flush()
+        } catch (e: IOException) {
+            throw WirelessConnectError.NetworkUnreachable
+        }
+        if (!readFully(s.getInputStream(), header)) throw WirelessConnectError.NetworkUnreachable
+        when (AuthHandshake.parseResponse(header)) {
+            AuthHandshake.ResponseStatus.INVALID_MAGIC -> return Greeting.Unknown
+            AuthHandshake.ResponseStatus.INVALID_TOKEN -> throw WirelessConnectError.TokenRejected
+            else -> Unit
+        }
+        val accepted = SecureHandshake.REPLY_MAGIC + byteArrayOf(0)
+        if (!header.contentEquals(accepted)) throw WirelessConnectError.ProtocolError
+        val reply = ByteArray(SecureHandshake.REPLY_LENGTH)
+        if (!readFully(s.getInputStream(), reply)) throw WirelessConnectError.NetworkUnreachable
+        val channel =
+            try {
+                handshake.finish(reply)
+            } catch (e: java.security.GeneralSecurityException) {
+                Log.e(TAG, "greet: ${e.javaClass.simpleName}: ${e.message}")
+                throw WirelessConnectError.ProtocolError
+            }
+        return Greeting.Encrypted(channel ?: throw WirelessConnectError.TokenRejected)
+    }
+
+    /** The handshake of Macs that predate encryption: it sends them the token as it is. */
+    private suspend fun connectPlain(
+        s: Socket,
+        token: ByteArray,
+        deviceName: String,
+    ) {
         val request = AuthHandshake.encodeRequest(token, deviceName)
         try {
             s.getOutputStream().write(request)
@@ -411,6 +582,7 @@ class StreamClient(
         val responseBuf = ByteArray(5)
         var read = 0
         try {
+            s.soTimeout = HANDSHAKE_TIMEOUT_MS
             while (read < 5) {
                 val r = s.getInputStream().read(responseBuf, read, 5 - read)
                 if (r <= 0) break
@@ -442,21 +614,8 @@ class StreamClient(
         Log.i(TAG, "connectWireless: handshake response status=$status")
         when (status) {
             AuthHandshake.ResponseStatus.OK -> {
-                socket = s
-                inputStream = DataInputStream(java.io.BufferedInputStream(s.getInputStream(), 65536))
-                outputStream = java.io.DataOutputStream(s.getOutputStream())
-                streamCodecIsHevc = true
-                codecNegotiated = false
-                prepareAdvertisements()
-                advertiseAvcOnlyIfNeeded() // MUST precede type 8: type 8 can trigger the server's early protocol finish
-                advertiseDecoderLimits() // Also before type 8, for the same reason
-                advertiseDesktopGeometrySupport() // Likewise
-                advertiseIdentity() // Likewise: the Mac picks this tablet's profile when type 8 lands
-                advertiseFrameMetadataSupport()
-                isConnected = true
-                diagLog("Wireless connected to $connectedHost:$port")
-                onConnectionStatus?.invoke(true)
-                receiveData()
+                startProtocol(s)
+                stream()
             }
             AuthHandshake.ResponseStatus.INVALID_TOKEN -> {
                 try {
@@ -627,6 +786,19 @@ class StreamClient(
                             onCodecSelected?.invoke(streamCodecIsHevc)
                         }
 
+                        TypingWire.MESSAGE_STATUS -> {
+                            val status = TypingStatus.of(input.readUnsignedByte())
+                            val extra = ByteArray(TypingWire.SECRET_LENGTH).also { input.readFully(it) }
+                            diagLog("Typing on the Mac: $status")
+                            onTypingAnswer(status, extra)
+                        }
+
+                        MESSAGE_REPLACED -> {
+                            sessionEnd = SessionEnd.REPLACED
+                            diagLog("Another tablet has taken over")
+                            break
+                        }
+
                         else -> {
                             Log.e(
                                 TAG,
@@ -638,7 +810,13 @@ class StreamClient(
                 }
             } catch (e: IOException) {
                 if (isConnected) {
-                    Log.e(TAG, "❌ Read error", e)
+                    sessionEnd =
+                        when {
+                            e is SocketTimeoutException -> SessionEnd.SILENT
+                            e is EOFException || e.message?.contains("reset") == true -> SessionEnd.CLOSED_BY_MAC
+                            else -> SessionEnd.LOST
+                        }
+                    diagLog("Connection ended: $sessionEnd (${e.javaClass.simpleName}: ${e.message})")
                 }
             } finally {
                 disconnect()
@@ -657,7 +835,7 @@ class StreamClient(
 
         touchScope.launch {
             try {
-                socket?.getOutputStream()?.let { out ->
+                outputStream?.let { out ->
                     val count = pointerCount.coerceIn(1, 2)
                     val size = 6 + count * 8 // 1 type + 1 count + N*(4x+4y) + 4 action
                     val buffer = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN)
@@ -671,6 +849,55 @@ class StreamClient(
                     }
                     buffer.putInt(action)
                     out.write(buffer.array())
+                    out.flush()
+                }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun onTypingAnswer(
+        status: TypingStatus,
+        extra: ByteArray,
+    ) {
+        typingSecret = if (status == TypingStatus.ALLOWED) extra else null
+        if (status != TypingStatus.NEEDS_PROOF) {
+            onTypingStatus?.invoke(status)
+            return
+        }
+        val tokens = pairedTokens()
+        if (tokens.isEmpty()) {
+            onTypingStatus?.invoke(TypingStatus.NOT_PAIRED)
+        } else {
+            sendTyping(TypingWire.encodeProofs(tokens, extra))
+        }
+    }
+
+    /** Asks whether typing is allowed; the answer comes through [onTypingStatus]. */
+    fun requestTyping() = sendTyping(byteArrayOf(TypingWire.MESSAGE_REQUEST.toByte()))
+
+    fun sendText(text: String) {
+        val secret = typingSecret ?: return
+        if (text.isNotEmpty()) sendTyping(TypingWire.encodeText(secret, text))
+    }
+
+    /** @param key an ASCII character or one of [MacKey] */
+    fun sendKey(
+        key: Int,
+        modifiers: Int,
+        action: Int,
+    ) {
+        val secret = typingSecret ?: return
+        sendTyping(TypingWire.encodeKey(secret, key, modifiers, action))
+    }
+
+    /** On the touch thread, so that clicks and keys arrive in the order they were made. */
+    private fun sendTyping(message: ByteArray) {
+        if (!isConnected) return
+        touchScope.launch {
+            try {
+                outputStream?.let { out ->
+                    out.write(message)
                     out.flush()
                 }
             } catch (_: Exception) {
@@ -729,7 +956,7 @@ class StreamClient(
         if (!isConnected) return
         touchScope.launch {
             try {
-                socket?.getOutputStream()?.let { out ->
+                outputStream?.let { out ->
                     val buffer = ByteBuffer.allocate(9).order(ByteOrder.LITTLE_ENDIAN)
                     buffer.put(4.toByte()) // Type 4: ping
                     buffer.putLong(System.nanoTime())
@@ -826,14 +1053,25 @@ class StreamClient(
         }
     }
 
+    /** Ends the connection and reports it, once: the receive loop and the user may both get here. */
     fun disconnect() {
-        isConnected = false
-        cleanup()
+        if (!close()) return
         onConnectionStatus?.invoke(false)
         Log.d(TAG, "Disconnected")
     }
 
+    /** Ends the connection, or an attempt that is still going on, without reporting it. */
+    fun close(): Boolean {
+        if (!closed.compareAndSet(false, true)) return false
+        if (isConnected) sessionLengthMs = SystemClock.elapsedRealtime() - connectedAt
+        isConnected = false
+        cleanup()
+        return true
+    }
+
     private fun cleanup() {
+        // First, because it also frees a write that is stuck on a dead link.
+        runCatching { openingSocket?.close() }
         try {
             outputStream?.close()
             inputStream?.close()
@@ -868,6 +1106,10 @@ class StreamClient(
         // costs nothing. Must clear a keyframe at panel resolution and the highest offered bitrate.
         private const val MAX_FRAME_SIZE = 32 * 1024 * 1024 // 32MB
         private const val PAIRING_READ_TIMEOUT_MS = 10_000
+        private const val HANDSHAKE_TIMEOUT_MS = 10_000
+
+        /** The Mac answers a ping every second, so this much silence means the link is dead. */
+        const val SILENCE_TIMEOUT_MS = 12_000
 
         private const val KEYFRAME_REQUEST_INTERVAL_NS = 500_000_000L
         private const val KEYFRAME_STALE_INTERVAL_NS = 1_500_000_000L
@@ -882,6 +1124,7 @@ class StreamClient(
         private const val MESSAGE_DESKTOP_GEOMETRY = 13
         private const val MESSAGE_CLIENT_DECODER_LIMIT_TABLE = 14
         private const val MESSAGE_CLIENT_IDENTITY = 18 // 15–17 reserved
+        private const val MESSAGE_REPLACED = 19
         private const val FRAME_FLAG_KEYFRAME = 1
         private const val KEYFRAME_REQUEST_FLAG_FORCE = 1
 

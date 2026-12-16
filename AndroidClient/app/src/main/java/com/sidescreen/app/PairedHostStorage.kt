@@ -2,62 +2,59 @@ package com.sidescreen.app
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.util.Base64
 
+/** Keeps the saved Macs on the tablet. The rules for the list itself are in [SavedMacs]. */
 class PairedHostStorage(context: Context) {
     private val prefs: SharedPreferences =
         context.getSharedPreferences("paired_host", Context.MODE_PRIVATE)
 
-    data class Entry(
-        val host: String,
-        val port: Int,
-        val token: ByteArray,
-        val macName: String,
-        /** Other addresses of the same Mac from the QR (its VPN address, for one). */
-        val altHosts: List<String> = emptyList(),
-    ) {
-        override fun equals(other: Any?): Boolean {
-            if (other !is Entry) return false
-            return host == other.host && port == other.port && macName == other.macName &&
-                altHosts == other.altHosts && token.contentEquals(other.token)
-        }
-
-        override fun hashCode(): Int =
-            (((host.hashCode() * 31 + port) * 31 + macName.hashCode()) * 31 + altHosts.hashCode()) * 31 +
-                token.contentHashCode()
-
-        /** "192.168.0.95:54321", plus the other addresses when there are any. */
-        val addressLabel: String
-            get() = "$host:$port" + if (altHosts.isEmpty()) "" else " or ${altHosts.joinToString(", ")}"
+    init {
+        migrateSingleMac()
     }
 
-    fun save(entry: Entry) {
-        prefs.edit()
-            .putString("host", entry.host)
-            .putInt("port", entry.port)
-            .putString("token_b64", Base64.encodeToString(entry.token, Base64.NO_WRAP or Base64.NO_PADDING))
-            .putString("mac_name", entry.macName)
-            .putString("alt_hosts", entry.altHosts.joinToString(","))
-            .apply()
+    /** Most recently used first. */
+    fun all(): List<SavedMac> = SavedMacs.decode(prefs.getString(KEY_MACS, null))
+
+    /** Adds the Mac, or updates it when it is already there, and returns it as saved. */
+    fun add(mac: SavedMac): SavedMac {
+        val added = SavedMacs.add(all(), mac)
+        write(added.list)
+        return added.mac
     }
 
-    fun load(): Entry? {
-        val host = prefs.getString("host", null) ?: return null
-        val port = prefs.getInt("port", -1).takeIf { it > 0 } ?: return null
-        val tokenB64 = prefs.getString("token_b64", null) ?: return null
-        val token =
-            try {
-                Base64.decode(tokenB64, Base64.NO_WRAP or Base64.NO_PADDING)
-            } catch (e: IllegalArgumentException) {
-                return null
-            }
-        if (token.size != 32) return null
-        val macName = prefs.getString("mac_name", null) ?: "Mac"
-        val altHosts = PairingURL.parseAltHosts(prefs.getString("alt_hosts", null), host)
-        return Entry(host, port, token, macName, altHosts)
+    fun rename(
+        id: String,
+        name: String,
+    ) = write(SavedMacs.rename(all(), id, name))
+
+    fun remove(id: String) = write(SavedMacs.remove(all(), id))
+
+    /** commit, not apply: a pairing must be on disk before the app can be killed. */
+    private fun write(list: List<SavedMac>) {
+        prefs.edit().putString(KEY_MACS, SavedMacs.encode(list)).commit()
     }
 
-    fun clear() {
-        prefs.edit().clear().apply()
+    /** Up to 1.3.0 the app remembered one Mac, in keys of its own. */
+    private fun migrateSingleMac() {
+        if (prefs.contains(KEY_MACS)) return
+        val host = prefs.getString("host", null) ?: return
+        val port = prefs.getInt("port", -1)
+        val token = prefs.getString("token_b64", null) ?: return
+        if (port !in 1..65535 || !SavedMacs.isValidToken(token)) return
+        val mac =
+            SavedMac(
+                macName = prefs.getString("mac_name", null).orEmpty(),
+                host = host,
+                port = port,
+                tokenB64 = token,
+                altHosts = PairingURL.parseAltHosts(prefs.getString("alt_hosts", null), host),
+            )
+        val edit = prefs.edit().putString(KEY_MACS, SavedMacs.encode(listOf(mac)))
+        for (key in listOf("host", "port", "token_b64", "mac_name", "alt_hosts")) edit.remove(key)
+        edit.commit()
+    }
+
+    private companion object {
+        const val KEY_MACS = "saved_macs"
     }
 }

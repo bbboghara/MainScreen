@@ -19,9 +19,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Mac: a connection that is not a tablet no longer ends the stream.** The stream now only changes hands once the new tablet has been let in, so port scans, rejected tokens, code pairing and the USB checklist leave it alone (#69, #70).
 - **Mac: low refresh rates no longer leave the Mac without a display.** macOS refuses a 15 Hz virtual display, so the server did not start. The display now runs at 30 Hz or more while the stream keeps the chosen rate.
 - **Mac: Reset Token takes effect at once.** It disconnects the Wi-Fi tablet and refuses the old token without a server restart.
+- **Android: reconnects by itself.** When the connection drops or the Mac restarts, the tablet keeps trying until the Mac answers, over USB and Wi-Fi. A link that went dead without notice is noticed after 12 seconds. Disconnect and Cancel stop it. Based on #133 by nnfldn.
+- **Android: the settings panel shows how the tablet is connected:** USB, Wi-Fi or Wi-Fi through a VPN.
+- **Android: more than one saved Mac.** The Wireless tab lists every Mac the tablet is paired with, each with Connect, Rename and Delete. A Mac that sends no name asks for one.
 
 ### Changed
 - **License: GPL-3.0.** From here on Side Screen is released under the GNU General Public License v3.0. Versions up to and including 1.3.0 stay under the MIT License.
+
+### Fixed
+- **Android: a saved Mac no longer gets lost.** Deleting one asks first, and a failed connection or a blocked camera leaves the list on screen, with Try again next to it. A QR code that leads nowhere no longer replaces a pairing that works.
+- **Android: pairing with a code keeps both the local and the Tailscale address.** It used to leave only the one that was typed.
 
 ### Planned
 - mDNS auto-discovery for wireless mode

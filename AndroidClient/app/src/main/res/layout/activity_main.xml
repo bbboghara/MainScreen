@@ -157,6 +157,61 @@
             android:tint="#FFFFFF" />
     </androidx.cardview.widget.CardView>
 
+    <!-- Keyboard Button -->
+    <androidx.cardview.widget.CardView
+        android:id="@+id/keyboardButton"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:contentDescription="Keyboard"
+        android:elevation="8dp"
+        android:visibility="gone"
+        app:cardCornerRadius="28dp"
+        app:cardBackgroundColor="#CC000000"
+        app:layout_constraintTop_toTopOf="@id/settingsButton"
+        app:layout_constraintBottom_toBottomOf="@id/settingsButton"
+        app:layout_constraintEnd_toStartOf="@id/settingsButton">
+
+        <ImageView
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:layout_gravity="center"
+            android:src="@drawable/ic_keyboard" />
+    </androidx.cardview.widget.CardView>
+
+    <!-- Typing: what the on-screen keyboard types into, and the row of Mac keys.
+         Android moves the whole window until the focused view is clear of the status
+         bar and the keyboard, so it has to stand where neither reaches. -->
+    <com.sidescreen.app.TypingView
+        android:id="@+id/typingView"
+        android:layout_width="1dp"
+        android:layout_height="1dp"
+        android:focusable="false"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintVertical_bias="0.2"
+        app:layout_constraintStart_toStartOf="parent" />
+
+    <HorizontalScrollView
+        android:id="@+id/keyBar"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:background="#E61C1C1E"
+        android:clipToPadding="false"
+        android:elevation="12dp"
+        android:padding="6dp"
+        android:scrollbars="none"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent">
+
+        <LinearLayout
+            android:id="@+id/keyBarRow"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal" />
+    </HorizontalScrollView>
+
     <!-- Modern Connection Panel -->
     <androidx.cardview.widget.CardView
         android:id="@+id/settingsPanel"
@@ -199,7 +254,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Side Screen"
+                android:text="Main Screen"
                 android:textColor="#FFFFFF"
                 android:textSize="28sp"
                 android:textStyle="bold"
@@ -220,7 +275,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Requires a Mac running the SideScreen app"
+                android:text="Requires a Mac running the Main Screen app"
                 android:textColor="#777777"
                 android:textSize="13sp"
                 android:gravity="center" />
@@ -528,7 +583,18 @@
                         android:text=""
                         android:textColor="#999999"
                         android:textSize="12sp"
-                        android:gravity="center" />
+                        android:gravity="center"
+                        android:layout_marginBottom="12dp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/wirelessCancelButton"
+                        style="?attr/materialButtonOutlinedStyle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Cancel"
+                        android:textColor="#FFFFFF"
+                        app:strokeColor="#66FFFFFF"
+                        app:cornerRadius="16dp" />
                 </LinearLayout>
 
                 <!-- State 1: First-time -->
@@ -554,7 +620,7 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="Open Side Screen on your Mac → switch to the Wireless tab → scan the QR shown"
+                        android:text="Open Main Screen on your Mac → switch to the Wireless tab → scan the QR shown"
                         android:textColor="#BBBBBB"
                         android:textSize="13sp"
                         android:gravity="center"
@@ -627,79 +693,7 @@
                         style="?attr/materialButtonOutlinedStyle"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="Disconnect"
-                        android:layout_marginBottom="8dp" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/wirelessForgetButton"
-                        style="?attr/materialButtonOutlinedStyle"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="Forget this Mac"
-                        android:textColor="#fca5a5"
-                        app:strokeColor="#7f1d1d" />
-                </LinearLayout>
-
-                <!-- State: Paired idle (after explicit Disconnect) -->
-                <LinearLayout
-                    android:id="@+id/wirelessPairedIdle"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="16dp"
-                    android:background="@drawable/instruction_bg"
-                    android:layout_marginBottom="20dp"
-                    android:visibility="gone">
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="○ Disconnected"
-                        android:textColor="#888888"
-                        android:textSize="14sp"
-                        android:textStyle="bold"
-                        android:gravity="center"
-                        android:layout_marginBottom="8dp" />
-
-                    <TextView
-                        android:id="@+id/idleMacName"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="Mac"
-                        android:textColor="#FFFFFF"
-                        android:textSize="16sp"
-                        android:textStyle="bold"
-                        android:gravity="center" />
-
-                    <TextView
-                        android:id="@+id/idleMacIp"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="—"
-                        android:textColor="#888888"
-                        android:textSize="12sp"
-                        android:gravity="center"
-                        android:layout_marginBottom="16dp" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/wirelessReconnectButton"
-                        android:layout_width="match_parent"
-                        android:layout_height="56dp"
-                        android:text="Reconnect"
-                        android:textSize="16sp"
-                        app:cornerRadius="16dp"
-                        app:backgroundTint="#4CAF50"
-                        android:textColor="#FFFFFF"
-                        android:layout_marginBottom="8dp" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/wirelessIdleForgetButton"
-                        style="?attr/materialButtonOutlinedStyle"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="Forget this Mac"
-                        android:textColor="#fca5a5"
-                        app:strokeColor="#7f1d1d" />
+                        android:text="Disconnect" />
                 </LinearLayout>
 
                 <!-- State 4: Token mismatch / re-pair -->
@@ -735,13 +729,22 @@
                         android:layout_marginBottom="16dp" />
 
                     <com.google.android.material.button.MaterialButton
-                        android:id="@+id/wirelessRescanButton"
+                        android:id="@+id/wirelessRetryButton"
                         android:layout_width="match_parent"
                         android:layout_height="56dp"
-                        android:text="Scan QR Code"
+                        android:text="Try again"
+                        android:textSize="16sp"
                         app:cornerRadius="16dp"
                         app:backgroundTint="#4ade80"
-                        android:textColor="#000000" />
+                        android:textColor="#000000"
+                        android:layout_marginBottom="4dp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/wirelessRescanButton"
+                        style="?attr/materialButtonOutlinedStyle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Scan QR Code" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/wirelessRepairEnterCodeButton"
@@ -778,7 +781,7 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="You blocked the permission. Open Settings → Apps → Side Screen → Permissions to allow."
+                        android:text="You blocked the permission. Open Settings → Apps → Main Screen → Permissions to allow."
                         android:textColor="#BBBBBB"
                         android:textSize="13sp"
                         android:gravity="center"
@@ -798,6 +801,50 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
+                        android:text="No camera? Enter code instead"
+                        android:textColor="#8ab4ff"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <!-- The saved Macs; also shown below the error and permission cards -->
+                <LinearLayout
+                    android:id="@+id/wirelessSavedMacs"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="16dp"
+                    android:background="@drawable/instruction_bg"
+                    android:layout_marginBottom="20dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Saved Macs"
+                        android:textColor="#FFFFFF"
+                        android:textSize="16sp"
+                        android:textStyle="bold"
+                        android:layout_marginBottom="8dp" />
+
+                    <LinearLayout
+                        android:id="@+id/wirelessSavedMacsList"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/wirelessAddScanButton"
+                        style="?attr/materialButtonOutlinedStyle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="Add a Mac by QR code" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/wirelessAddEnterCodeButton"
+                        style="?attr/borderlessButtonStyle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
                         android:text="No camera? Enter code instead"
                         android:textColor="#8ab4ff"
                         android:textSize="13sp" />
