@@ -28,10 +28,11 @@ enum AdbLink {
     }
 
     /// The Mac sends new connections through the cable when there is one.
-    static func of(_ serials: [String]) -> AdbLink? {
-        if serials.isEmpty { return nil }
-        if serials.contains(where: { !StatusDetector.isNetwork($0) }) { return .cable }
-        return serials.contains(where: StatusDetector.isOpenNetwork) ? .openNetwork : .wirelessDebugging
+    static func of(_ serials: [String], isOpen: (String) -> Bool = StatusDetector.isOpenNetwork) -> AdbLink? {
+        if serials.contains(where: StatusDetector.isCable) { return .cable }
+        let network = serials.filter(StatusDetector.isNetwork)
+        if network.isEmpty { return nil }
+        return network.contains(where: isOpen) ? .openNetwork : .wirelessDebugging
     }
 }
 

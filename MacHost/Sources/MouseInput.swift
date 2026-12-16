@@ -52,10 +52,13 @@ struct MouseTracker {
     private var restX: CGFloat = 0
     private var restY: CGFloat = 0
 
-    mutating func actions(for message: MouseMessage, at point: CGPoint, time: TimeInterval,
+    /// `pointer`: where the Mac's pointer is now. A finger, or the Mac's own
+    /// mouse, may have moved it since the last message.
+    mutating func actions(for message: MouseMessage, at point: CGPoint, pointer: CGPoint? = nil, time: TimeInterval,
                           doubleClickInterval: TimeInterval) -> [MouseAction] {
         var actions: [MouseAction] = []
-        if point != position {
+        let strayed = held.isEmpty && pointer.map { hypot($0.x - point.x, $0.y - point.y) > 2 } ?? false
+        if point != position || strayed {
             position = point
             actions.append(held.first.map { .drag($0) } ?? .move)
         }
