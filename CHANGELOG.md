@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Android: a saved Mac no longer gets lost.** Deleting one asks first, and a failed connection or a blocked camera leaves the list on screen, with Try again next to it. A QR code that leads nowhere no longer replaces a pairing that works.
+- **Mac: only a tablet gets through the USB port.** A web page open on the Mac could take the tablet's place there and move the pointer.
+- **Mac: a finger's drag ends when the tablet disconnects,** and a damaged touch message no longer stops the app.
+- **Both apps name the link correctly** when a cable without USB debugging is plugged in, when several devices are attached, and for wireless debugging on the local network, where typing now works.
 - **Android: pairing with a code keeps both the local and the Tailscale address.** It used to leave only the one that was typed.
 
 ### Planned
