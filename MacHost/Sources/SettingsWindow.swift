@@ -1619,20 +1619,24 @@ struct QualityEditor: View {
                 }
             }
 
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Sharpness")
-                    .font(.system(size: 11))
-                    .foregroundColor(.secondary)
-                Picker("", selection: $quality.quality) {
-                    Text("Ultra Low").tag("ultralow")
-                    Text("Low").tag("low")
-                    Text("Medium").tag("medium")
-                    Text("High").tag("high")
+            if quality.auto, !locked {
+                caption("Sharpness is automatic: as clear as the connection allows. Moving pictures may get softer, and turn sharp again when they stop.")
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Sharpness")
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+                    Picker("", selection: $quality.quality) {
+                        Text("Ultra Low").tag("ultralow")
+                        Text("Low").tag("low")
+                        Text("Medium").tag("medium")
+                        Text("High").tag("high")
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .disabled(locked)
+                    caption("Higher is clearer and needs more data.")
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .disabled(locked)
-                caption("Higher is clearer and needs more data.")
             }
 
             if locked {
@@ -1865,6 +1869,10 @@ class DisplaySettings: ObservableObject {
         self.startupMode = ConnectionMode(rawValue: startupRaw) ?? .usb
 
         print("Loaded settings: \(resolution) @ \(refreshRate)Hz, bitrate=\(bitrate), quality=\(quality)")
+        // Kept, so that it does not follow later changes for the cable.
+        if defaults.data(forKey: keyPrefix + "wirelessQuality") == nil, let data = try? JSONEncoder().encode(wireless) {
+            defaults.set(data, forKey: keyPrefix + "wirelessQuality")
+        }
     }
 
     private func save(_ key: String, _ value: Any) {

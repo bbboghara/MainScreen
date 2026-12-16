@@ -95,8 +95,8 @@ final class VideoEncoderSettingsTests: XCTestCase {
     /// The setting had no effect at all: the encoder put out the same at any value.
     func testTheBitrateIsKept() throws {
         try requireHardwareEncoder()
-        func mbps(limit: Int, loweredFrom first: Int? = nil) -> Double {
-            let encoder = VideoEncoder(width: 1280, height: 800, bitrateMbps: first ?? limit, quality: "high", frameRate: 60)
+        func mbps(limit: Int, quality: String = "high", loweredFrom first: Int? = nil) -> Double {
+            let encoder = VideoEncoder(width: 1280, height: 800, bitrateMbps: first ?? limit, quality: quality, frameRate: 60)
             let bytes = OutputCounter()
             var frame = 0
             func run(_ count: Int) {
@@ -119,6 +119,8 @@ final class VideoEncoderSettingsTests: XCTestCase {
         XCTAssertLessThan(mbps(limit: 10), 15)
         XCTAssertLessThan(mbps(limit: 10, loweredFrom: 100), 15)
         XCTAssertGreaterThan(mbps(limit: 60), 25)
+        // With a bitrate limit the encoder ignored this one.
+        XCTAssertLessThan(mbps(limit: 1000, quality: "ultralow") * 1.5, mbps(limit: 1000, quality: "high"))
     }
 
     private func noise(seed: UInt32) -> CVPixelBuffer {
