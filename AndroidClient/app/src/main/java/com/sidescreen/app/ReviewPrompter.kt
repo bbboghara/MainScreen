@@ -12,7 +12,7 @@ private fun revDiag(msg: String) = DiagLog.log("RV", msg)
 /**
  * Google Play in-app review. Asks only once the app has proven itself: after a few real
  * sessions of 10+ minutes, right when a stream ends and the idle screen is back — never
- * over a stream, the demo or a failed connection. Play decides whether its sheet actually
+ * over a stream or a failed connection. Play decides whether its sheet actually
  * shows (it keeps its own quota), so there is no "Rate us" button wired to it, and no
  * "do you like the app?" question first: Play policy forbids filtering who gets asked.
  * Sideloaded and .debug builds just log the failure.
