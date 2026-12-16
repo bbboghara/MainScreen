@@ -1,0 +1,90 @@
+import Carbon.HIToolbox
+import CoreGraphics
+import XCTest
+@testable import SideScreen
+
+final class TypingTests: XCTestCase {
+    private let secret = Data(1...8)
+
+    private func text(_ string: String, secret: Data? = nil) -> Data {
+        let utf8 = Data(string.utf8)
+        return (secret ?? self.secret) + Data([UInt8(utf8.count >> 8), UInt8(utf8.count & 0xFF)]) + utf8
+    }
+
+    private func recorder() -> (KeyboardInjector, () -> [CGEvent]) {
+        final class Box { var events: [CGEvent] = [] }
+        let box = Box()
+        return (KeyboardInjector(source: nil) { box.events.append($0) }, { box.events })
+    }
+
+    private func codes(_ events: [CGEvent]) -> [Int64] {
+        events.map { $0.getIntegerValueField(.keyboardEventKeycode) }
+    }
+
+    func testTextRoundTrip() {
+        let body = text("नमस्ते 🙂")
+        XCTAssertEqual(TypingCodec.parseText(body + Data([4]), secret: secret),
+                       .message(length: body.count, input: .text("नमस्ते 🙂")))
+        XCTAssertEqual(TypingCodec.parseText(body.dropLast(), secret: secret), .incomplete)
+    }
+
+    func testWrongSecretIsSkippedWhole() {
+        let body = text("rm", secret: Data(repeating: 0, count: 8))
+        XCTAssertEqual(TypingCodec.parseText(body, secret: secret), .message(length: body.count, input: nil))
+        XCTAssertEqual(TypingCodec.parseKey(Data(repeating: 0, count: 8) + Data([99, 8, 2]), secret: secret),
+                       .message(length: 11, input: nil))
+    }
+
+    func testLengthIsBounded() {
+        XCTAssertEqual(TypingCodec.parseText(secret + Data([0, 0]), secret: secret), .malformed)
+        XCTAssertEqual(TypingCodec.parseText(secret + Data([0xFF, 0xFF]), secret: secret), .malformed)
+    }
+
+    func testKey() {
+        XCTAssertEqual(TypingCodec.parseKey(secret + Data([99, 8, 2]), secret: secret),
+                       .message(length: 11, input: .key(99, .command, .tap)))
+        XCTAssertEqual(TypingCodec.parseKey(secret + Data([7, 0, 2]), secret: secret), .message(length: 11, input: nil))
+    }
+
+    func testStatus() {
+        XCTAssertEqual(TypingStatus.of(link: .wifi, inputEnabled: true, trusted: true), .needsPrivateLink)
+        XCTAssertEqual(TypingStatus.of(link: .usb, inputEnabled: true, trusted: true), .allowed)
+        XCTAssertEqual(TypingStatus.of(link: .vpn, inputEnabled: true, trusted: true), .allowed)
+        XCTAssertEqual(TypingStatus.of(link: .vpn, inputEnabled: false, trusted: true), .inputOff)
+        XCTAssertEqual(TypingStatus.of(link: .usb, inputEnabled: true, trusted: false), .needsAccessibility)
+    }
+
+    func testPiecesKeepCharactersWhole() {
+        let family = "👨‍👩‍👧‍👦"
+        let pieces = KeyboardInjector.pieces(of: "a\tb\n" + String(repeating: family, count: 5))
+        XCTAssertEqual(Array(pieces.prefix(4)), ["a", "\t", "b", "\n"])
+        XCTAssertEqual(pieces.dropFirst(4).joined(), String(repeating: family, count: 5))
+        XCTAssertTrue(pieces.allSatisfy { $0.utf16.count <= KeyboardInjector.maxUnitsPerEvent })
+    }
+
+    func testShortcutPressesTheModifierAroundTheKey() {
+        let (keyboard, events) = recorder()
+        keyboard.handle(.key(SpecialKey.tab.rawValue, .command, .tap))
+        XCTAssertEqual(codes(events()), [55, 48, 48, 55])
+        XCTAssertTrue(events()[1].flags.contains(.maskCommand))
+        XCTAssertFalse(events()[3].flags.contains(.maskCommand))
+    }
+
+    func testNothingStaysPressed() {
+        let (keyboard, events) = recorder()
+        keyboard.handle(.key(SpecialKey.command.rawValue, [], .down))
+        keyboard.handle(.key(SpecialKey.left.rawValue, [], .down))
+        keyboard.releaseAll()
+        XCTAssertEqual(codes(events()), [55, 123, 123, 55])
+        XCTAssertFalse(events()[3].flags.contains(.maskCommand))
+        keyboard.releaseAll()
+        XCTAssertEqual(events().count, 4)
+    }
+
+    func testTypedTextCarriesNoModifiers() {
+        let (keyboard, events) = recorder()
+        keyboard.handle(.text("Hi"))
+        XCTAssertEqual(events().count, 2)
+        XCTAssertFalse(events()[0].flags.contains(.maskCommand))
+    }
+}

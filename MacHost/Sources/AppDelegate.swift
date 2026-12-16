@@ -309,6 +309,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             .dropFirst()
             .sink { [weak self] enabled in
                 self?.streamingServer?.touchEnabled = enabled
+                // The tablet's key-up would be refused from now on.
+                if !enabled { self?.keyboard.releaseAll() }
             }
             .store(in: &cancellables)
 
@@ -707,6 +709,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             streamingServer?.onClientDisconnected = { [weak self] in
                 guard let self = self else { return }
                 Task { @MainActor in
+                    self.keyboard.releaseAll()
                     self.settings.clientLink = nil
                     self.closeActiveProfile()
                     // Final lastConnected snapshot at the disconnect moment, then
@@ -722,6 +725,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
             streamingServer?.onTouchEvent = { [weak self] x, y, action, pointerCount, x2, y2 in
                 self?.handleTouch(x: x, y: y, action: action, pointerCount: pointerCount, x2: x2, y2: y2)
+            }
+
+            streamingServer?.onTyping = { [weak self] input in
+                self?.keyboard.handle(input)
             }
 
             streamingServer?.onStats = { [weak self] fps, mbps in
@@ -1040,6 +1047,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Gesture Properties
 
     private let eventSource = CGEventSource(stateID: .hidSystemState)
+    private lazy var keyboard = KeyboardInjector(source: eventSource)
     private var accessibilityWarningShown = false
     private var gestureState: GestureState = .idle
     private var lastTouchTime: UInt64 = 0
