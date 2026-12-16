@@ -50,7 +50,7 @@ final class AutoQualityTests: XCTestCase {
     }
 
     private func link(_ speed: Double, cable: Bool = false) -> Link {
-        Link(auto: AutoQuality(cable: cable, fullFrameRate: 60), speed: speed)
+        Link(auto: AutoQuality(cable: cable), speed: speed)
     }
 
     func testItGrowsIntoAFastLink() {
@@ -161,10 +161,16 @@ final class AutoQualityTests: XCTestCase {
         XCTAssertFalse(meter.isBehind(at: 9))
     }
 
-    func testTheFrameRateStaysWithinTheSetting() {
-        var slow = AutoQuality(cable: false, fullFrameRate: 24)
-        for _ in 0..<20 { _ = slow.update(LinkSample(delay: 900, base: 10, deliveredMbps: 1)) }
-        XCTAssertEqual(slow.mbps, AutoQuality.minimum)
-        XCTAssertEqual(slow.frameRate, 24)
+    func testTheFrameRateIsItsOwnChoice() {
+        var set = StreamQuality(auto: true, bitrate: 20, refreshRate: 30, quality: "low")
+        XCTAssertEqual(set.frameRate, 60, "not what was set for the time without Auto")
+        set.auto = false
+        XCTAssertEqual(set.frameRate, 30)
+
+        var auto = AutoQuality(cable: false)
+        XCTAssertEqual(auto.frameRate, 60)
+        for _ in 0..<20 { _ = auto.update(LinkSample(delay: 900, base: 10, deliveredMbps: 1)) }
+        XCTAssertEqual(auto.mbps, AutoQuality.minimum)
+        XCTAssertEqual(auto.frameRate, 30)
     }
 }
