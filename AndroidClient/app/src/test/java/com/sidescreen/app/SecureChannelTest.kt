@@ -22,16 +22,18 @@ class SecureChannelTest {
     private val token = ByteArray(32) { 7 }
 
     // Made with a third implementation; the Mac app's tests use the same.
-    private val tabletKey = hex(
-        "040217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed194a7debcb9771" +
-            "2d2dda3ca85aa8765a56f45fc758599652f2897c65306e5794",
-    )
+    private val tabletKey =
+        hex(
+            "040217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed194a7debcb9771" +
+                "2d2dda3ca85aa8765a56f45fc758599652f2897c65306e5794",
+        )
     private val hello = hex("53535745020217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed")
-    private val reply = hex(
-        "535357460004d65a93977caa3d1b081852ff57a79e465f1660577304baead505dd3a48589cf35018" +
-            "5e895372df6221ea3a137557e473fddb6755f05bd507c3c533fce9c91285ab4fe20dc9ae78f875ab" +
-            "52cb20aca884abcbd3623f991017f64e972f8f841db4",
-    )
+    private val reply =
+        hex(
+            "535357460004d65a93977caa3d1b081852ff57a79e465f1660577304baead505dd3a48589cf35018" +
+                "5e895372df6221ea3a137557e473fddb6755f05bd507c3c533fce9c91285ab4fe20dc9ae78f875ab" +
+                "52cb20aca884abcbd3623f991017f64e972f8f841db4",
+        )
     private val fromTablet = hex("00000019cee60af4d73b758ed442416abda10127226032a9b06328a6fe")
     private val fromMac = hex("0000001cb75d9415091ea98bc658706e03d131d33e267e6eb5b16e088ae7fa37")
 
