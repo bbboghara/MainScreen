@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **Mac: a way back in without a monitor.** With "Allow paired tablets over Wi-Fi when no monitor is connected" (Settings → Connection, off by default), a Mac in USB mode also accepts already paired tablets over Wi-Fi while no monitor is attached. No pairing code is offered this way.
 - **Mac: see how the tablet is connected.** Status, the Connection tab and the menu bar name the connection in use (USB, Wi-Fi or Wi-Fi through a VPN) and the ways in that are open, instead of only the selected mode.
+- **Mac: the log survives a restart.** It moved from `/tmp` to `~/Library/Logs/SideScreen/sidescreen.log`, with full dates and three older files of 5 MB. It also says why USB is not connecting: no device, a tablet that has not allowed USB debugging, or adb missing.
 
 ### Fixed
 - **Mac: a connection that is not a tablet no longer ends the stream.** The stream now only changes hands once the new tablet has been let in, so port scans, rejected tokens, code pairing and the USB checklist leave it alone (#69, #70).
