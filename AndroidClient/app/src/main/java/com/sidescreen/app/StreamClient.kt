@@ -93,6 +93,14 @@ class StreamClient(
 
     /** Whether the Mac takes mouse messages; older ones only know touches. */
     @Volatile var macTakesMouse = false
+
+    /** Whether the Mac's sound comes here. Null for a Mac that cannot send it. */
+    @Volatile var soundOnTablet: Boolean? = null
+        private set
+    var onSoundOutput: (() -> Unit)? = null
+
+    /** Only for the thread that receives. */
+    private var sound: SoundPlayer? = null
         private set
 
     /** Stream codec for sync-frame parsing. HEVC unless the server says otherwise. */
@@ -205,6 +213,7 @@ class StreamClient(
         streamCodecIsHevc = true
         codecNegotiated = false
         macTakesMouse = false
+        soundOnTablet = null
         prepareAdvertisements()
         advertiseAvcOnlyIfNeeded() // MUST precede type 8: type 8 can trigger the server's early protocol finish
         advertiseDecoderLimits() // Also before type 8, for the same reason
@@ -215,6 +224,7 @@ class StreamClient(
         outputStream?.writeByte(TypingWire.MESSAGE_REQUEST)
         outputStream?.writeByte(MouseWire.MESSAGE_SUPPORT)
         outputStream?.writeByte(LinkProbe.MESSAGE_SUPPORT)
+        outputStream?.writeByte(SoundWire.MESSAGE_SUPPORT)
     }
 
     /** Reports the connection and receives until it ends. */
@@ -810,6 +820,19 @@ class StreamClient(
 
                         LinkProbe.MESSAGE_PROBE -> sendInput(LinkProbe.answer(input.readLong()))
 
+                        SoundWire.MESSAGE_SOUND -> {
+                            val packet = ByteArray(input.readUnsignedShort()).also { input.readFully(it) }
+                            (sound ?: SoundPlayer().also { sound = it }).play(packet)
+                        }
+
+                        SoundWire.MESSAGE_OUTPUT -> {
+                            val onTablet = input.readByte().toInt() == 1
+                            if (!onTablet) sound?.clear()
+                            soundOnTablet = onTablet
+                            diagLog("The Mac's sound goes to the ${if (onTablet) "tablet" else "Mac"}")
+                            onSoundOutput?.invoke()
+                        }
+
                         MESSAGE_REPLACED -> {
                             sessionEnd = SessionEnd.REPLACED
                             diagLog("Another tablet has taken over")
@@ -836,9 +859,14 @@ class StreamClient(
                     diagLog("Connection ended: $sessionEnd (${e.javaClass.simpleName}: ${e.message})")
                 }
             } finally {
+                sound?.release()
+                sound = null
                 disconnect()
             }
         }
+
+    /** The speaker button. The answer comes through [onSoundOutput]. */
+    fun chooseSoundOutput(onTablet: Boolean) = sendInput(SoundWire.output(onTablet))
 
     fun sendTouch(
         x: Float,

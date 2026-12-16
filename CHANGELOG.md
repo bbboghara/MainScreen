@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Android: a saved Mac no longer gets lost.** Deleting one asks first, and a failed connection or a blocked camera leaves the list on screen, with Try again next to it. A QR code that leads nowhere no longer replaces a pairing that works.
+- **Sound on the tablet.** Choose "Tablet (Main Screen)" in the Mac's Sound settings, like speakers or earphones, or tap the speaker button on the tablet. The Mac is silent meanwhile. Needs macOS 14.2 and both apps from this version.
 - **Separate quality for USB and wireless.** Each has its own bitrate, frame rate and sharpness, under Display on the Mac. Wireless debugging counts as wireless.
 - **Auto quality.** Sets bitrate, frame rate and sharpness from the speed and delay of the connection, and leaves frames out instead of sending them late. On for wireless at first, off for the cable. Needs both apps from this version.
 - **Mac: the bitrate setting works.** The encoder ignored it, so every value gave the same stream.
