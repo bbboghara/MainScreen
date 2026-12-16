@@ -101,6 +101,43 @@ final class AutoQualityTests: XCTestCase {
         XCTAssertEqual(link.held, 0)
     }
 
+    /// From Wi-Fi to mobile data: every answer takes longer, with nothing in the way.
+    func testAnotherNetworkIsNotASlowOne() {
+        for delay in [0.09, 0.2, 0.45] {
+            var link = link(300)
+            link.delay = 0.006
+            link.run(20)
+            link.delay = delay
+            link.run(8)
+            let held = link.held
+            link.run(22)
+            XCTAssertGreaterThan(link.auto.mbps, 19, "delay \(delay)")
+            XCTAssertEqual(link.held, held, "frames left out at delay \(delay)")
+        }
+    }
+
+    func testAnotherNetworkThatIsAlsoSlow() {
+        var link = link(300)
+        link.delay = 0.006
+        link.run(20)
+        link.delay = 0.1
+        link.speed = 8
+        link.run(20)
+        link.run(60)
+        XCTAssertGreaterThan(link.auto.mbps, 3.5)
+        XCTAssertLessThan(link.auto.mbps, 11)
+        XCTAssertLessThan(link.worst, 0.6)
+    }
+
+    /// Video that waits all the time must not pass for the delay of the link.
+    func testALinkBelowTheMinimumStaysHeldBack() {
+        var link = link(2)
+        link.run(60)
+        link.run(60)
+        XCTAssertEqual(link.auto.mbps, AutoQuality.minimum, accuracy: 1.6)
+        XCTAssertLessThan(link.worst, 1)
+    }
+
     func testOneLateAnswerChangesNothing() {
         let meter = LinkMeter()
         meter.start()
