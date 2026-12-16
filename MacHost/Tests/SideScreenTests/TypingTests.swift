@@ -47,16 +47,29 @@ final class TypingTests: XCTestCase {
     }
 
     func testStatus() {
-        XCTAssertEqual(TypingStatus.of(link: .wifi, inputEnabled: true, trusted: true), .needsPrivateLink)
-        XCTAssertEqual(TypingStatus.of(link: .usb, inputEnabled: true, trusted: true), .allowed)
-        XCTAssertEqual(TypingStatus.of(link: .vpn, inputEnabled: true, trusted: true), .allowed)
-        XCTAssertEqual(TypingStatus.of(link: .vpn, inputEnabled: false, trusted: true), .inputOff)
-        XCTAssertEqual(TypingStatus.of(link: .usb, inputEnabled: true, trusted: false), .needsAccessibility)
+        XCTAssertEqual(TypingStatus.of(link: .wifi, inputEnabled: true, trusted: true, proven: true), .needsPrivateLink)
+        XCTAssertEqual(TypingStatus.of(link: .usb, inputEnabled: true, trusted: true, proven: true), .allowed)
+        XCTAssertEqual(TypingStatus.of(link: .vpn, inputEnabled: true, trusted: true, proven: true), .allowed)
+        XCTAssertEqual(TypingStatus.of(link: .vpn, inputEnabled: false, trusted: true, proven: true), .inputOff)
+        XCTAssertEqual(TypingStatus.of(link: .usb, inputEnabled: true, trusted: false, proven: true), .needsAccessibility)
+    }
+
+    func testUSBHasToProvePairing() {
+        XCTAssertEqual(TypingStatus.of(link: .usb, inputEnabled: true, trusted: true, proven: false), .needsProof)
+        // The same value is in the tablet app's tests.
+        let proof = TypingCodec.proof(token: Data(repeating: 7, count: 32), challenge: Data(1...8))
+        XCTAssertEqual(proof.map { String(format: "%02x", $0) }.joined(),
+                       "adbf4765a62c4b2c54134dc3613f74954fa30783ffb4025b0bdaaab7acedd635")
+        XCTAssertNil(TypingCodec.parseProofs(Data([1]) + proof.dropLast()))
+        XCTAssertEqual(TypingCodec.parseProofs(Data([2]) + secret + Data(count: 24) + proof + Data([4])),
+                       [secret + Data(count: 24), proof])
+        XCTAssertEqual(TypingCodec.parseProofs(Data([0])), [])
+        XCTAssertEqual(TypingCodec.parseProofs(Data([200])), [])
     }
 
     func testAdbOverPlainWiFiIsNotUSB() {
-        XCTAssertEqual(TypingStatus.of(link: .usb, openAdb: true, inputEnabled: true, trusted: true), .needsPrivateLink)
-        XCTAssertEqual(TypingStatus.of(link: .vpn, openAdb: true, inputEnabled: true, trusted: true), .allowed)
+        XCTAssertEqual(TypingStatus.of(link: .usb, openAdb: true, inputEnabled: true, trusted: true, proven: true), .needsPrivateLink)
+        XCTAssertEqual(TypingStatus.of(link: .vpn, openAdb: true, inputEnabled: true, trusted: true, proven: true), .allowed)
         for serial in ["10.0.0.5:5555", "tablet.local:5555", "adb-AAA._adb._tcp"] {
             XCTAssertTrue(StatusDetector.isOpenNetwork(serial), serial)
         }

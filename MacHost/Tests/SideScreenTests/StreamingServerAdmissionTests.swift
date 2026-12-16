@@ -85,6 +85,38 @@ final class StreamingServerAdmissionTests: XCTestCase {
         try await eventually("Wi-Fi was replaced") { wifi.isClosed }
     }
 
+    func testTypingOverUSBNeedsThePairingKey() async throws {
+        let (server, port) = try await makeServer(wifi: false)
+        defer { server.stop() }
+        server.accessibilityGranted = { true }
+        server.pairingToken = { [token] in token }
+
+        /// The last typing status the client got: [29][status][8 bytes].
+        func status(_ client: Client, _ wanted: TypingStatus) async throws -> Data {
+            let mark = Data([29, wanted.rawValue])
+            try await eventually("status \(wanted)") {
+                client.received.range(of: mark).map { client.received.endIndex - $0.upperBound >= 8 } ?? false
+            }
+            let bytes = client.received
+            return Data(bytes[try XCTUnwrap(bytes.range(of: mark)).upperBound...].prefix(8))
+        }
+
+        let stranger = Client(host: "127.0.0.1", port: port)
+        stranger.send(Data([8, 28]))
+        let first = try await status(stranger, .needsProof)
+        stranger.send(Data([27, 1]) + TypingCodec.proof(token: Data(repeating: 9, count: 32), challenge: first))
+        let refused = try await status(stranger, .notPaired)
+        XCTAssertEqual(refused, Data(count: 8))
+
+        let tablet = Client(host: "127.0.0.1", port: port)
+        tablet.send(Data([8, 28]))
+        let challenge = try await status(tablet, .needsProof)
+        XCTAssertNotEqual(challenge, first)
+        tablet.send(Data([27, 2]) + Data(count: 32) + TypingCodec.proof(token: token, challenge: challenge))
+        let secret = try await status(tablet, .allowed)
+        XCTAssertNotEqual(secret, challenge)
+    }
+
     func testReportsHowTheTabletIsConnected() async throws {
         let host = try lanHost()
         let (server, port) = try await makeServer()
