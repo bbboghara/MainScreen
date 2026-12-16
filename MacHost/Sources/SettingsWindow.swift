@@ -221,7 +221,7 @@ struct SettingsView: View {
                         .scaleEffect(headerHovered ? 1.05 : 1)
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 6) {
-                            Text("Side Screen")
+                            Text("Main Screen")
                                 .font(.system(size: 17, weight: .bold, design: .rounded))
                                 .fixedSize()
                             FreeBadge()
@@ -241,7 +241,7 @@ struct SettingsView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("About Side Screen")
+        .help("About Main Screen")
         .animation(.spring(response: 0.3), value: headerHovered)
         .onHover { headerHovered = $0 }
         .padding(.horizontal, 16)
@@ -557,7 +557,7 @@ struct SettingsView: View {
                             .fill(settings.clientConnected ? Color.green : Color.secondary.opacity(0.3))
                             .frame(width: 6, height: 6)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text("Side Screen")
+                            Text("Main Screen")
                                 .font(.system(size: 11, weight: .medium))
                             Text(settings.clientLink.map { "Streaming to a tablet over \($0.label)" }
                                  ?? (settings.isRunning ? "Waiting for a tablet" : "Not running"))
@@ -1107,7 +1107,7 @@ struct SettingsView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Launch at Login")
                                 .font(.system(size: 12, weight: .medium))
-                            Text("Run SideScreen in the background automatically after you log in.")
+                            Text("Run Main Screen in the background automatically after you log in.")
                                 .font(.system(size: 10))
                                 .foregroundColor(.secondary)
                         }
@@ -1199,13 +1199,13 @@ struct SettingsView: View {
 
         FrostedGroupBox(title: "App", icon: "macwindow") {
             VStack(alignment: .leading, spacing: 12) {
-                appActionRow(title: "Restart Side Screen",
+                appActionRow(title: "Restart Main Screen",
                              detail: "Closes the app and opens it again.",
                              button: "Restart") {
                     restartApp()
                 }
                 Divider()
-                appActionRow(title: "Quit Side Screen",
+                appActionRow(title: "Quit Main Screen",
                              detail: "Stops streaming and closes the app (⌘Q).",
                              button: "Quit") {
                     NSApp.terminate(nil)
@@ -1223,7 +1223,7 @@ struct SettingsView: View {
             Button("Cancel", role: .cancel) { }
             Button("Reset", role: .destructive) {
                 settings.resetToDefaults()
-                if let window = NSApp.windows.first(where: { $0.title == "Side Screen" }) {
+                if let window = NSApp.windows.first(where: { $0.title == "Main Screen" }) {
                     window.center()
                 }
             }
@@ -1451,7 +1451,7 @@ struct AboutContent: View {
                         .shadow(color: Color.black.opacity(0.25), radius: 8, y: 4)
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            Text("Side Screen")
+                            Text("Main Screen")
                                 .font(.system(size: 17, weight: .bold, design: .rounded))
                             FreeBadge()
                         }
@@ -1466,13 +1466,13 @@ struct AboutContent: View {
                     .controlSize(.small)
                     .disabled(!updater.canCheckForUpdates)
                     .help(updater.canCheckForUpdates
-                          ? "Look for a newer version now. Side Screen also checks once a day."
-                          : "Update checks are only available in the released build.")
+                          ? "Look for a newer version now. Main Screen also checks once a day."
+                          : "Main Screen is updated by hand. The original's updates would replace it.")
                 }
 
                 Divider()
 
-                Text("Turns an Android tablet or phone into a second display for your Mac — over USB or Wi‑Fi, with touch control. Free and open source.")
+                Text("Turns an Android tablet or phone into a second display for your Mac — over USB or Wi‑Fi, with touch control. Based on Side Screen by tranvuongquocdat. Free and open source (GPL-3.0).")
                     .font(.system(size: 12))
                     .foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -2020,7 +2020,7 @@ class SettingsWindowController: NSWindowController, NSWindowDelegate {
             defer: false
         )
 
-        window.title = "Side Screen"
+        window.title = "Main Screen"
         window.titlebarAppearsTransparent = true
         window.backgroundColor = .windowBackgroundColor
         window.isMovableByWindowBackground = true
@@ -2136,7 +2136,7 @@ struct WirelessSection: View {
                     } else {
                         Text("Generating QR…").foregroundColor(.secondary)
                     }
-                    Text("Scan this QR from Side Screen Android (Wireless tab)")
+                    Text("Scan this QR from Main Screen Android (Wireless tab)")
                         .font(.system(size: 11))
                         .foregroundColor(.secondary)
                         .multilineTextAlignment(.center)
