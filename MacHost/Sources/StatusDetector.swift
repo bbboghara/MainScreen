@@ -68,6 +68,14 @@ enum StatusDetector {
         (states ?? []).filter { $0.state == "device" }.map(\.serial)
     }
 
+    /// adb over any network, known by an address with a port or a Bonjour name.
+    /// A cable shows the tablet's serial number.
+    static func isNetwork(_ serial: String) -> Bool {
+        if serial.hasSuffix("._tcp") { return true }
+        guard let colon = serial.lastIndex(of: ":") else { return false }
+        return Int(serial[serial.index(after: colon)...]) != nil
+    }
+
     /// adb over a network that is not encrypted: `adb tcpip`, unlike Android's
     /// own wireless debugging when it was found by name, or Tailscale (100.64/10).
     static func isOpenNetwork(_ serial: String) -> Bool {

@@ -52,6 +52,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var permissionCheckTimer: Timer?
     private var statusRefreshTimer: Timer?
     private var openAdbAttached = false
+    /// Cables already chosen over wireless debugging.
+    private var bridgedCables: Set<String> = []
     private var lastUSBStatus: String?
     /// Reentrancy latch for startServer() — a second Start (double-clicked menu
     /// item, auto-start racing a manual click) must not build a second virtual
@@ -188,7 +190,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
                 self.openAdbAttached = devices.contains(where: StatusDetector.isOpenNetwork)
                 self.streamingServer?.openAdbAttached = self.openAdbAttached
-                self.settings.usbDeviceConnected = isConnected
+                self.settings.adbLink = AdbLink.of(devices)
+                // Connected before the first check was done.
+                if self.settings.clientLink == .usb && self.settings.clientAdbLink == nil {
+                    self.settings.clientAdbLink = self.settings.adbLink
+                }
+                let cables = Set(devices.filter { !StatusDetector.isNetwork($0) })
+                // The tablet can list one bridge for both links: a new cable then looks
+                // bridged while wireless debugging still carries the connection.
+                let newCable = !cables.subtracting(self.bridgedCables).isEmpty && cables.count < devices.count
                 self.settings.adbReverseConfigured = reverseOK
 
                 // Self-healing USB bridge (level-triggered, not edge-triggered):
@@ -200,9 +210,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 if policy.usesUSB
                     && isConnected
                     && self.settings.isRunning
-                    && !reverseOK {
-                    debugLog("🔌 USB bridge missing while running — (re)establishing adb reverse")
-                    Task { await self.setupADBReverse() }
+                    && (!reverseOK || newCable) {
+                    debugLog(reverseOK
+                        ? "🔌 Cable plugged in next to wireless debugging — new USB connections use the cable"
+                        : "🔌 USB bridge missing while running — (re)establishing adb reverse")
+                    self.bridgedCables = cables
+                    Task { await self.setupADBReverse(preferring: cables.count < devices.count ? cables : []) }
+                } else {
+                    self.bridgedCables.formIntersection(cables)
                 }
             }
         }
@@ -505,7 +520,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Setup ADB reverse port forwarding for USB connection
-    func setupADBReverse() async {
+    /// `cables` are bridged again even if a bridge is listed: the last one made wins.
+    func setupADBReverse(preferring cables: Set<String> = []) async {
         let port = settings.port
         debugLog("🔌 setupADBReverse() invoked for port \(port)...")
 
@@ -526,8 +542,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 debugLog("💡 No authorized Android device found — plug in via USB and allow debugging")
                 return
             }
-            for serial in serials {
-                if StatusDetector.adbReverseConfigured(port: Int(port), serial: serial) {
+            // Cables last, so that they win over wireless debugging.
+            for serial in serials.sorted(by: { StatusDetector.isNetwork($0) && !StatusDetector.isNetwork($1) }) {
+                if !cables.contains(serial), StatusDetector.adbReverseConfigured(port: Int(port), serial: serial) {
                     debugLog("ADB reverse already configured for \(serial)")
                     continue
                 }
@@ -684,7 +701,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 Task { @MainActor in
                     // Late news from a server that was stopped meanwhile.
                     guard let server = server, self.streamingServer === server else { return }
+                    self.settings.clientAdbLink = link == .usb ? self.settings.adbLink : nil
                     self.settings.clientLink = link
+                    if link == .usb {
+                        debugLog("USB connection carried by: \(self.settings.adbLink?.label ?? "not known yet")")
+                    }
                 }
             }
             // Runs synchronously on the server's network queue BEFORE the
@@ -1473,9 +1494,9 @@ extension AppDelegate: NSMenuDelegate {
         // disabled, and macOS draws those too faint to read.
         let statusTitle: String
         if settings.isRunning {
-            if let link = settings.clientLink {
+            if let link = settings.clientLinkLabel {
                 let device = settings.currentWirelessDevice ?? "tablet"
-                statusTitle = "🟢 Connected over \(link.label) — \(device)"
+                statusTitle = "🟢 Connected over \(link) — \(device)"
             } else {
                 let ways = settings.activePolicy.map { " over \($0.openWays)" } ?? ""
                 statusTitle = "🟡 Waiting for tablet\(ways) on port \(settings.port)"
