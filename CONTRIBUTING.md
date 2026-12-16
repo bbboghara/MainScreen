@@ -1,6 +1,8 @@
-# Contributing to Side Screen
+# Contributing to Main Screen
 
-Thank you for your interest in contributing to Side Screen! This document provides guidelines and information for contributors.
+Thank you for your interest in Main Screen. This page explains how to report a problem, suggest an idea or send a change.
+
+Main Screen is an independent app based on [Side Screen](https://github.com/tranvuongquocdat/SideScreen). Its original developer does not make or support Main Screen, so please bring questions and problems with Main Screen here, not there.
 
 ## Table of Contents
 
@@ -28,6 +30,13 @@ Found a bug? Please open an issue with:
 - Steps to reproduce
 - Expected vs actual behavior
 - Your environment (macOS version, Android version, device model)
+- How the tablet is connected: USB cable, wireless debugging, Wi-Fi or Tailscale
+
+Issues are public. Remove device names, network addresses, pairing codes and anything else private from logs and screenshots first.
+
+### Report a Security Problem
+
+Please don't describe it in a public issue. Open an issue that only says you have found a security problem, and we will agree on a private way to share the details.
 
 ### Suggest Features
 
@@ -59,21 +68,20 @@ The simplest way to help - star the repo to help others discover it!
 ### Prerequisites
 
 **macOS Development:**
-- macOS 14 (Sonoma) or later
-- Xcode 15+ or Swift toolchain
-- Swift 5.9+
+- macOS 13 (Ventura) or later
+- Swift 5.9 or later, from Xcode or its command line tools. The tests need Xcode
+- `adb` for USB mode: `brew install --cask android-platform-tools`
 
 **Android Development:**
-- Android Studio Hedgehog or later
 - JDK 17
-- Android SDK 34
+- Android SDK 36, for example from Android Studio
 
 ### Clone and Build
 
 ```bash
 # Clone the repository
-git clone https://github.com/tranvuongquocdat/SideScreen.git
-cd SideScreen
+git clone https://github.com/bbboghara/MainScreen.git
+cd MainScreen
 
 # Build macOS app
 cd MacHost
@@ -84,18 +92,34 @@ cd ../AndroidClient
 ./gradlew assembleDebug
 ```
 
+### Run the Tests
+
+```bash
+# macOS app, from the top folder (needs Xcode)
+cd MacHost && swift test
+
+# Android app, from the top folder
+cd AndroidClient && ./gradlew testDebugUnitTest
+```
+
+Kotlin code is also checked with [ktlint](https://github.com/pinterest/ktlint) 1.1.1, run in `AndroidClient` as `ktlint "app/src/**/*.kt"`.
+
 ### Project Structure
 
 ```
-SideScreen/
+MainScreen/
 ├── MacHost/                 # macOS Swift application
-│   └── Sources/             # Swift source files
+│   ├── Sources/             # Swift source files
+│   └── Tests/               # Swift tests
 ├── AndroidClient/           # Android Kotlin application
-│   └── app/src/main/        # Kotlin source files
+│   ├── app/src/main/        # Kotlin source files
+│   └── app/src/test/        # Kotlin tests
 ├── scripts/                 # Build and install scripts
 ├── resources/               # Assets (logos, screenshots)
-└── website/                 # Landing page
+└── website/                 # The original Side Screen's website, not used
 ```
+
+The code still uses the name `SideScreen` for its modules, package names and log folder. Please leave those as they are: changing them would make installed apps lose their settings and permissions.
 
 ---
 
@@ -140,6 +164,8 @@ private fun connect(h: String, p: Int): Any?
 - Write self-documenting code
 - Add comments only when the "why" isn't obvious
 - Keep commits focused and atomic
+- Add a test when you fix a bug or change the messages between the two apps
+- The two apps can have different versions, so a new message must not break an older app on the other side
 - Test your changes before submitting
 
 ---
@@ -150,12 +176,12 @@ private fun connect(h: String, p: Int): Any?
 
 1. Check existing issues/PRs to avoid duplicate work
 2. For major changes, open an issue first to discuss
-3. Fork the repository and create a feature branch
+3. Fork the repository and create a feature branch from `main-screen`, the default branch
 
 ### Branch Naming
 
 Use descriptive branch names:
-- `feature/wifi-support`
+- `feature/tablet-sound`
 - `fix/connection-timeout`
 - `docs/installation-guide`
 
@@ -164,28 +190,27 @@ Use descriptive branch names:
 Write clear, descriptive commit messages:
 
 ```
-feat: add WiFi Direct connection support
+feat: set quality separately for USB and wireless
 
-- Implement mDNS discovery for nearby devices
-- Add WiFi connection option in settings
-- Handle connection state transitions
+- Keep a bitrate and frame rate for each connection
+- Add both to the Mac app's settings
 
 Closes #42
 ```
 
 ### Submitting
 
-1. Ensure your code builds without errors
+1. Ensure your code builds and its tests pass
 2. Test your changes on real devices if possible
 3. Update documentation if needed
-4. Create a pull request with:
+4. Create a pull request to the `main-screen` branch with:
    - Clear description of changes
    - Link to related issue (if any)
    - Screenshots for UI changes
 
 ### License of Contributions
 
-Side Screen is licensed under the GPL-3.0. By opening a pull request you agree that your contribution is provided under the [MIT License](LICENSE-MIT), so that it can be used in Side Screen and in SideScreen Pro.
+Main Screen is licensed under the [GPL-3.0](LICENSE). By opening a pull request you agree that your contribution is provided under the same license, and that you have the right to provide it.
 
 ### Review Process
 
@@ -202,11 +227,11 @@ Side Screen is licensed under the GPL-3.0. By opening a pull request you agree t
 
 Include:
 - **Title**: Brief, descriptive summary
-- **Environment**: macOS version, Android version, device models
+- **Environment**: macOS version, Android version, device models, type of connection
 - **Steps to reproduce**: Numbered steps to trigger the bug
 - **Expected behavior**: What should happen
 - **Actual behavior**: What actually happens
-- **Screenshots/logs**: If applicable
+- **Screenshots/logs**: If applicable, without private details. The Mac app's log is at `~/Library/Logs/SideScreen/sidescreen.log`
 
 ### Feature Requests
 
@@ -221,8 +246,6 @@ Include:
 
 ## Questions?
 
-If you have questions about contributing, feel free to:
-- Open a discussion on GitHub
-- Ask in an issue with the `question` label
+If you have questions about contributing, [open an issue](https://github.com/bbboghara/MainScreen/issues).
 
-Thank you for contributing to Side Screen!
+Thank you for contributing to Main Screen!

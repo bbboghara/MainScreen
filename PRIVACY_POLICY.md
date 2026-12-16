@@ -1,48 +1,70 @@
-# Side Screen — Privacy Policy
+# Main Screen — Privacy Policy
 
-_Last updated: 2026-11-23_
+_Last updated: 2026-12-16_
 
-Side Screen ("the app") turns an Android tablet or phone into a second display for a Mac. This policy describes what the Android app does with your data.
+Main Screen turns an Android tablet or phone into the primary or secondary display of a Mac. It has two parts, a Mac app and an Android app. This policy describes what both do with your data.
+
+Main Screen is an independent app based on Side Screen. This policy does not cover Side Screen or SideScreen Pro, which have their own.
 
 ## Summary
 
-**Side Screen does not collect, store, or transmit any personal data to the developer or to any third party.** There are no accounts, no analytics, no advertising SDKs, and no crash-reporting services.
+**Main Screen does not send any personal data to its developer.** There are no accounts, no advertising and no crash reports. Your screen, touches and typing go only between your Mac and your tablet.
 
-## Data the app handles on your device
+The Android app contains libraries made by Google. The one that scans QR codes sends Google technical information about its use, as described under [Third parties](#third-parties).
 
-- **Screen content from your Mac.** Video frames are streamed from the Side Screen Mac host to the app over USB or your local Wi-Fi network, decoded, and shown on screen. Frames are never written to storage and never leave your local network.
-- **Touch and stylus input.** Taps, gestures and stylus events on the tablet are sent back to your Mac so you can control it. They are not stored.
-- **Pairing information (wireless mode).** When you pair with a Mac over Wi-Fi, the app stores the Mac's local network address and a pairing key on the device so it can reconnect automatically. This data stays on your device and can be removed by forgetting the host in the app or uninstalling the app.
-- **Preferences.** Settings such as resolution, orientation and connection mode are stored locally on the device.
-- **Device identifier (sent to your Mac only).** The app generates a random identifier the first time it runs and sends it, with the device's name, to the Side Screen Mac host when connecting, so the Mac can bring back that tablet's own settings. It is not derived from any hardware serial, never leaves your USB cable or local network, and is reset by clearing the app's data or reinstalling.
+## What goes between the Mac and the tablet
+
+- **Screen content.** The Mac sends its picture to the tablet as video. It is shown and not stored.
+- **Touch, mouse and typing.** What you do on the tablet is sent to the Mac so that you can control it. What you type is not stored or written to the logs.
+- **Tablet name and identifier.** The Android app makes a random identifier the first time it runs, and sends it with the tablet's name so that the Mac can bring back that tablet's settings. It does not come from a serial number. Clearing the app's data or reinstalling makes a new one.
+
+How it travels depends on the connection:
+
+- **USB cable:** through the cable.
+- **Wireless debugging:** over your network, encrypted by Android. Debugging turned on with the older `adb tcpip` command is not encrypted, and typing is turned off there.
+- **Wi-Fi:** over your local network. It is encrypted when both apps are versions that support it. With an older version of either app, the picture and touches are not encrypted, and typing is turned off.
+- **Tailscale or another VPN:** over the internet, through a service you choose and set up yourself. Its own privacy policy applies to it.
+
+## What is stored on your devices
+
+- **On the tablet:** the names, addresses and pairing keys of your saved Macs, the random identifier, your settings, and a small log for finding problems. Uninstalling the app removes them from the tablet. If Android's backup is turned on, Android may include the app's data in your own backup.
+- **On the Mac:** the pairing key, the names and settings of tablets you have used, your settings, and a log at `~/Library/Logs/SideScreen/`. The log can include device names and network addresses. Old parts are deleted as it grows.
+
+The logs stay on your devices unless you share them yourself, for example in a problem report. Reports on GitHub are public, so remove private details first.
 
 ## Permissions
 
+**Android**
+
 | Permission | Why it is needed |
 |---|---|
-| Camera | Only used to scan the pairing QR code shown on the Mac in wireless mode. No photos or video are captured or stored. |
-| Internet / Network state | Required to communicate with the Mac host over your local network. The app does not connect to any internet server. |
-| Wake lock | Keeps the screen on while it is being used as a display. |
+| Camera | To scan the pairing QR code shown on the Mac. No photos or videos are stored. |
+| Internet / Network state | To connect to the Mac. |
+| Wake lock | To keep the screen on while it is used as a display. |
+
+**Mac**
+
+| Permission | Why it is needed |
+|---|---|
+| Screen Recording | To send the picture to the tablet. |
+| Accessibility | To carry out touches, mouse actions and typing from the tablet. |
+| Local Network | To let the tablet connect over Wi-Fi. |
 
 ## Third parties
 
-The app does not share data with third parties. It contains no analytics, advertising or tracking libraries. The ML Kit barcode-scanning library used for QR scanning runs entirely on the device.
+- **Google ML Kit** scans the QR code on the tablet. Google says the camera's images and what is read from them are not sent to it. The library does send Google technical information for diagnostics and usage statistics, such as the device model, the Android version, the app's version, an identifier for the installation, and how well scanning works. See [Google's description](https://developers.google.com/ml-kit/android-data-disclosure).
+- **Google Play** libraries ask the Play Store on the device whether there is an update, and may ask for a rating, if the app was installed from there. Main Screen is not on Google Play at present.
 
-## SideScreen Pro (Mac app)
-
-SideScreen Pro is a separate, paid Mac app. The Android app and the free Mac app work as described above. SideScreen Pro contacts the internet in two cases:
-
-- **License key.** When you enter your key, and about once a day after that, the app sends the key, an anonymous ID for your Mac (a one-way hash; the hardware ID itself never leaves the Mac), and your Mac's name and model to Polar (polar.sh), which sells SideScreen Pro and keeps the license keys. The name is what you see when you manage the Macs your key is used on. Purchases are handled by Polar under its own privacy policy.
-- **Feedback.** Only when you press Send under About → Feedback: your note, your email address if you typed one, the app and macOS version, your Mac's model and, if you leave it ticked, the last lines of the app's log, which can include device names and addresses on your local network. The box shows exactly what will be sent. It reaches the developer as an email, relayed by Cloudflare, and is not stored anywhere else.
+The Mac app, built as the [README](README.md#build-from-source) describes, does not contact any server on the internet. Links in the apps open GitHub in your browser only when you click them.
 
 ## Children
 
-The app is not directed at children and does not knowingly collect any data from anyone.
+Main Screen is not directed at children, and its developer does not collect data from anyone.
 
 ## Changes
 
-If this policy changes, the updated version will be published at the same URL and the date above will be revised.
+If this policy changes, the new version will be published at the same address with a new date.
 
 ## Contact
 
-Questions about this policy: open an issue at https://github.com/tranvuongquocdat/SideScreen/issues or write to support@sidescreen.dev.
+Questions about this policy: open an issue at https://github.com/bbboghara/MainScreen/issues. Issues are public, so please leave out private details.
