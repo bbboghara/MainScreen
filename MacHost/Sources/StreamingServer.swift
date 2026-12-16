@@ -65,6 +65,12 @@ private enum WireMessage {
     static let typedText: UInt8 = 30
     static let typedKey: UInt8 = 31
 
+    /// Client→server, no payload: the tablet returns probes.
+    static let probeSupport: UInt8 = 32
+    /// Both ways, 8 bytes that come back unchanged, see LinkMeter. Sent ONLY to
+    /// clients that sent probeSupport.
+    static let probe: UInt8 = 33
+
     /// Everything a tablet may start with. No HTTP request, web socket or TLS
     /// greeting does, and a web page open on the Mac can send nothing else.
     static let fromClient: Set<UInt8> = [
@@ -307,12 +313,18 @@ class StreamingServer {
     /// invalidated (nil); the owner should install a fresh one.
     var onPairingCodeExhausted: (() -> Void)?
 
+    let linkMeter = LinkMeter()
+    /// A probe came back, and the link is not behind.
+    var onLinkCaughtUp: (() -> Void)?
+    static func clock() -> Double { Double(DispatchTime.now().uptimeNanoseconds) / 1_000_000_000 }
+
     private let frameQueue = DispatchQueue(label: "frameQueue", qos: .userInteractive)
     private let receiveQueue = DispatchQueue(label: "receiveQueue", qos: .userInteractive)
     private let networkQueue = DispatchQueue(label: "networkQueue", qos: .userInteractive)
     private var bytesSent: UInt64 = 0
     private var frameCount: UInt64 = 0
     private var droppedFrames: UInt64 = 0
+    private var isProbing = false
     private var lastStatsTime = DispatchTime.now()
     private var displayWidth = 1920
     private var displayHeight = 1080
@@ -543,6 +555,7 @@ class StreamingServer {
         }
 
         connectionReady = false
+        linkMeter.reset()
         clientSupportsFrameMetadata = false
         clientIsAvcOnly = false
         admittedLink = Self.link(of: conn)
@@ -1261,6 +1274,18 @@ class StreamingServer {
                     DispatchQueue.main.async { [weak self] in self?.onMouse?(message) }
                 }
 
+            case WireMessage.probeSupport:
+                consumeInputBytes(1)
+                linkMeter.start()
+                if !isProbing { sendProbes() }
+
+            case WireMessage.probe:
+                guard inputBuffer.count >= 9 else { return }
+                let id = inputBuffer.dropFirst().prefix(8).reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
+                consumeInputBytes(9)
+                linkMeter.answered(id, at: Self.clock())
+                if !linkMeter.isBehind(at: Self.clock()) { onLinkCaughtUp?() }
+
             case WireMessage.typingRequest:
                 consumeInputBytes(1)
                 sendTypingStatus(to: connection)
@@ -1308,6 +1333,20 @@ class StreamingServer {
                 consumeInputBytes(1)
             }
         }
+    }
+
+    /// Goes through the frame queue, so that it waits behind the same video.
+    private func sendProbes() {
+        guard let conn = connection, !isStopped else {
+            isProbing = false
+            return
+        }
+        isProbing = true
+        frameQueue.async { [weak self] in
+            guard let self = self, let id = self.linkMeter.probe(at: Self.clock()) else { return }
+            self.transmit(Data([WireMessage.probe]) + withUnsafeBytes(of: id.bigEndian) { Data($0) }, on: conn)
+        }
+        networkQueue.asyncAfter(deadline: .now() + LinkMeter.interval) { [weak self] in self?.sendProbes() }
     }
 
     private var typingStatus: TypingStatus {
@@ -1401,6 +1440,7 @@ class StreamingServer {
 
             let packet = self.makeFramePacket(data, timestamp: timestamp, isKeyframe: isKeyframe)
 
+            self.linkMeter.sent(packet.count)
             self.transmit(packet, on: connection) { error in
                 if error != nil {
                     self.droppedFrames += 1

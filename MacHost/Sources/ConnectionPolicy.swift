@@ -27,6 +27,9 @@ enum AdbLink {
         }
     }
 
+    /// Goes through the air, so it has the quality set for wireless.
+    var isWireless: Bool { self != .cable }
+
     /// The Mac sends new connections through the cable when there is one.
     static func of(_ serials: [String], isOpen: (String) -> Bool = StatusDetector.isOpenNetwork) -> AdbLink? {
         if serials.contains(where: StatusDetector.isCable) { return .cable }

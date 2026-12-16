@@ -59,6 +59,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// Counts the USB connections: only a check that began after the latest one
     /// can tell what carries it.
     private var usbSession = 0
+    private struct AutoKind: Equatable { let wireless: Bool, frameRate: Int }
+    private var autoQuality: AutoQuality?
+    private var autoKind: AutoKind?
     private var usbClientName = ""
     private var lastUSBStatus: String?
     /// Reentrancy latch for startServer() — a second Start (double-clicked menu
@@ -303,32 +306,25 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func setupSettingsObservers() {
-        // Observer cho gaming boost changes
-        settings.$gamingBoost
-            .dropFirst() // Skip initial value
-            .sink { [weak self] gamingBoost in
-                guard let self = self, self.settings.isRunning else { return }
-                print("🎮 Gaming Boost \(gamingBoost ? "ENABLED" : "DISABLED")")
-                self.screenCapture?.updateEncoderSettings(
-                    bitrateMbps: self.settings.effectiveBitrate,
-                    quality: self.settings.effectiveQuality,
-                    gamingBoost: gamingBoost
-                )
-            }
-            .store(in: &cancellables)
+        // Anything that decides the quality, the kind of connection included.
+        // Read after the pause, when all of it is stored.
+        Publishers.MergeMany(
+            settings.$gamingBoost.map { _ in }.eraseToAnyPublisher(),
+            settings.$usbAuto.map { _ in }.eraseToAnyPublisher(),
+            settings.$bitrate.map { _ in }.eraseToAnyPublisher(),
+            settings.$quality.map { _ in }.eraseToAnyPublisher(),
+            settings.$refreshRate.map { _ in }.eraseToAnyPublisher(),
+            settings.$wireless.map { _ in }.eraseToAnyPublisher(),
+            settings.$connectionMode.map { _ in }.eraseToAnyPublisher(),
+            settings.$clientLink.map { _ in }.eraseToAnyPublisher(),
+            settings.$clientAdbLink.map { _ in }.eraseToAnyPublisher()
+        )
+        .debounce(for: .milliseconds(250), scheduler: RunLoop.main)
+        .sink { [weak self] in self?.applyQuality() }
+        .store(in: &cancellables)
 
-        // Observer cho bitrate/quality changes (chỉ khi không gaming boost)
-        Publishers.CombineLatest(settings.$bitrate, settings.$quality)
-            .dropFirst()
-            .sink { [weak self] bitrate, quality in
-                guard let self = self, self.settings.isRunning, !self.settings.gamingBoost else { return }
-                print("⚙️ Settings updated: \(bitrate)Mbps, \(quality)")
-                self.screenCapture?.updateEncoderSettings(
-                    bitrateMbps: bitrate,
-                    quality: quality,
-                    gamingBoost: false
-                )
-            }
+        Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+            .sink { [weak self] _ in self?.updateAutoQuality() }
             .store(in: &cancellables)
 
         Publishers.CombineLatest3(settings.$rotation, settings.$flipHorizontal, settings.$flipVertical)
@@ -382,14 +378,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // while dragging — restart once the value settles. The effective-rate
         // guard skips no-op restarts (drag ends back on the applied value, or
         // Gaming Boost is pinning the rate to 120).
-        settings.$refreshRate
+        Publishers.CombineLatest(settings.$refreshRate, settings.$wireless.map(\.refreshRate).removeDuplicates())
             .dropFirst()
-            .removeDuplicates()
             .debounce(for: .seconds(1.2), scheduler: RunLoop.main)
             .sink { [weak self] _ in
                 guard let self = self else { return }
                 Task { @MainActor in
-                    let effective = self.settings.effectiveRefreshRate
+                    let effective = self.settings.displayRefreshRate
                     guard effective != self.lastAppliedRefreshRate else { return }
                     self.restartRunningServer(reason: "Refresh rate changed to \(effective) Hz")
                 }
@@ -722,6 +717,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 Task { @MainActor in
                     // Late news from a server that was stopped meanwhile.
                     guard let server = server, self.streamingServer === server else { return }
+                    // Another tablet, or another way to it: Auto starts over.
+                    self.autoQuality = nil
                     self.settings.clientAdbLink = nil
                     self.settings.clientLink = link
                     if link == .usb {
@@ -749,6 +746,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 self.streamingServer?.setDesktopSize(width: desktop.width, height: desktop.height)
                 self.streamingServer?.setDisplaySize(width: enc.width, height: enc.height, rotation: self.settings.rotation, flipHorizontal: self.settings.flipHorizontal, flipVertical: self.settings.flipVertical)
             }
+            streamingServer?.onLinkCaughtUp = { [weak self] in self?.screenCapture?.sendHeldFrame() }
             streamingServer?.onKeyframeRequested = { [weak self] force in
                 self?.screenCapture?.requestKeyframeOrReplayCachedFrame(force: force)
             }
@@ -848,7 +846,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         try manager.createDisplay(
             width: size.width,
             height: size.height,
-            refreshRate: settings.refreshRate,
+            refreshRate: max(settings.refreshRate, settings.wireless.refreshRate),
             hiDPI: settings.hiDPI,
             name: "Main Screen"
         )
@@ -883,8 +881,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 self.settings.captureMethod = method
             }
         }
-        lastAppliedRefreshRate = settings.effectiveRefreshRate
-        try await capture.setupForVirtualDisplay(displayID, refreshRate: settings.effectiveRefreshRate)
+        lastAppliedRefreshRate = settings.displayRefreshRate
+        try await capture.setupForVirtualDisplay(
+            displayID, refreshRate: settings.displayRefreshRate, frameRate: streamValues().frameRate)
         return capture
     }
 
@@ -901,13 +900,67 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func startStreaming(to server: StreamingServer) {
+        let values = streamValues()
         screenCapture?.startStreaming(
             to: server,
-            bitrateMbps: settings.effectiveBitrate,
-            quality: settings.effectiveQuality,
-            gamingBoost: settings.gamingBoost,
-            frameRate: settings.effectiveRefreshRate
+            bitrateMbps: values.mbps,
+            quality: values.quality,
+            gamingBoost: values.gamingBoost,
+            frameRate: values.frameRate
         )
+        screenCapture?.holdsFrames = autoQuality != nil
+    }
+
+    // MARK: - Quality
+
+    /// What the encoder should do now: the settings, or what Auto has found.
+    private func streamValues() -> (mbps: Int, quality: String, gamingBoost: Bool, frameRate: Int) {
+        let (quality, gamingBoost) = settings.activeQuality
+        if quality.auto {
+            let kind = AutoKind(wireless: settings.streamsWirelessly, frameRate: quality.refreshRate)
+            if autoQuality == nil || autoKind != kind {
+                autoKind = kind
+                autoQuality = AutoQuality(cable: !kind.wireless, fullFrameRate: kind.frameRate)
+            }
+        } else {
+            autoQuality = nil
+        }
+        return (
+            autoQuality.map { Int($0.mbps.rounded()) } ?? quality.bitrate, quality.quality,
+            gamingBoost, autoQuality?.frameRate ?? quality.refreshRate)
+    }
+
+    private func applyQuality() {
+        guard settings.isRunning || streamingServer != nil else { return }
+        let values = streamValues()
+        screenCapture?.holdsFrames = autoQuality != nil
+        screenCapture?.updateEncoderSettings(
+            bitrateMbps: values.mbps, quality: values.quality,
+            gamingBoost: values.gamingBoost, frameRate: values.frameRate)
+        if autoQuality == nil, settings.autoStatus != nil { settings.autoStatus = nil }
+    }
+
+    /// Once a second.
+    private func updateAutoQuality() {
+        guard settings.clientConnected, var auto = autoQuality else {
+            if settings.autoStatus != nil { settings.autoStatus = nil }
+            return
+        }
+        var status = "Auto needs the newest tablet app to adjust. It stays at \(Int(auto.mbps)) Mbps."
+        if let sample = streamingServer?.linkMeter.sample(at: StreamingServer.clock()) {
+            let before = auto.mbps
+            if auto.update(sample) {
+                autoQuality = auto
+                debugLog(String(
+                    format: "Auto quality: %.0f -> %.0f Mbps, %d fps (delay %.0f ms, best %.0f ms, delivered %.1f Mbps)",
+                    before, auto.mbps, auto.frameRate, sample.delay, sample.base, sample.deliveredMbps))
+                applyQuality()
+            } else {
+                autoQuality = auto
+            }
+            status = "Now up to \(Int(auto.mbps.rounded())) Mbps and \(auto.frameRate) fps, delay \(Int(sample.delay.rounded())) ms"
+        }
+        if settings.autoStatus != status { settings.autoStatus = status }
     }
 
     /// Try again by itself, later each time: without a monitor the tablet is
@@ -974,7 +1027,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         if target.displayShape != current.displayShape {
             debugLog("Profile \(displayName): rebuilding display for \(target.resolution) @ \(target.refreshRate)Hz")
-            lastAppliedRefreshRate = settings.effectiveRefreshRate
+            lastAppliedRefreshRate = settings.displayRefreshRate
             do {
                 try await rebuildDisplay(for: server)
             } catch {

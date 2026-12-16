@@ -111,6 +111,8 @@ struct SettingsView: View {
     @State private var customWidthText = ""
     @State private var customHeightText = ""
     @State private var daemonEnabled = false
+    /// Nil shows the one in use.
+    @State private var chosenQualityTab: Int?
 
     private var customWidthValue: Int? { Int(customWidthText.trimmingCharacters(in: .whitespaces)) }
     private var customHeightValue: Int? { Int(customHeightText.trimmingCharacters(in: .whitespaces)) }
@@ -522,8 +524,30 @@ struct SettingsView: View {
                             .foregroundColor(.accentColor)
                     }
                 }
+                if let status = settings.autoStatus {
+                    Text(status)
+                        .font(.system(size: 10))
+                        .foregroundColor(.secondary)
+                }
             }
         }
+    }
+
+    /// The cable's quality lives in the settings that were there before.
+    private var usbQuality: Binding<StreamQuality> {
+        Binding(
+            get: {
+                StreamQuality(
+                    auto: settings.usbAuto, bitrate: settings.bitrate,
+                    refreshRate: settings.refreshRate, quality: settings.quality)
+            },
+            set: {
+                if settings.usbAuto != $0.auto { settings.usbAuto = $0.auto }
+                if settings.bitrate != $0.bitrate { settings.bitrate = $0.bitrate }
+                if settings.refreshRate != $0.refreshRate { settings.refreshRate = $0.refreshRate }
+                if settings.quality != $0.quality { settings.quality = $0.quality }
+            }
+        )
     }
 
     @ViewBuilder
@@ -824,149 +848,25 @@ struct SettingsView: View {
             }
         }
 
-        // Refresh Rate (own block)
-        FrostedGroupBox(title: "Refresh Rate", icon: "speedometer") {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("Frame Rate")
-                        .font(.system(size: 11))
-                        .foregroundColor(.secondary)
-                    Spacer()
-                    Text("\(settings.refreshRate) Hz")
-                        .font(.system(size: 11, weight: .medium))
-                }
+        // One quality for the cable, one for wireless
+        FrostedGroupBox(title: "Quality", icon: "speedometer") {
+            let tab = chosenQualityTab ?? (settings.streamsWirelessly ? 1 : 0)
+            VStack(alignment: .leading, spacing: 14) {
+                WideSegmentedControl(
+                    labels: ["USB cable", "Wireless"],
+                    selectedIndex: Binding(get: { tab }, set: { chosenQualityTab = $0 }),
+                    enabledCount: 2
+                )
+                .frame(height: 24)
 
-                HStack(spacing: 6) {
-                    ForEach([30, 60, 90, 120], id: \.self) { rate in
-                        BitrateButton(
-                            label: "\(rate)",
-                            value: rate,
-                            currentValue: settings.refreshRate,
-                            disabled: false
-                        ) {
-                            settings.refreshRate = rate
-                        }
-                    }
-                }
-
-                // Custom rate (issue #41): budget tablets can be
-                // artifact-free below a preset but not at it —
-                // let users find their panel's sweet spot.
-                HStack(spacing: 8) {
-                    Text("Custom")
-                        .font(.system(size: 10))
-                        .foregroundColor(.secondary)
-                    Slider(
-                        value: Binding(
-                            get: { Double(settings.refreshRate) },
-                            set: {
-                                let rate = Int($0.rounded())
-                                // Same-value stores still fire didSet +
-                                // UserDefaults writes — skip them.
-                                if rate != settings.refreshRate {
-                                    settings.refreshRate = rate
-                                }
-                            }
-                        ),
-                        in: 15...120,
-                        step: 1
-                    )
-                }
-
-                if settings.refreshRate >= 90 {
-                    Text("High refresh rate for smooth experience")
-                        .font(.system(size: 10))
-                        .foregroundColor(.green)
-                } else if ![30, 60].contains(settings.refreshRate) {
-                    Text("Custom rate — handy when a tablet shows artifacts above a certain FPS")
-                        .font(.system(size: 10))
-                        .foregroundColor(.secondary)
-                }
-            }
-        }
-
-        // Streaming Settings
-        FrostedGroupBox(title: "Streaming Settings", icon: "antenna.radiowaves.left.and.right") {
-            VStack(alignment: .leading, spacing: 16) {
-                // Bitrate
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Text("Bitrate")
-                            .font(.system(size: 11))
-                            .foregroundColor(.secondary)
-                        Spacer()
-                        Text("\(settings.effectiveBitrate) Mbps")
-                            .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                            .foregroundColor(.accentColor)
-                    }
-
-                    HStack(spacing: 6) {
-                        BitrateButton(label: "100", value: 100, currentValue: settings.bitrate, disabled: settings.gamingBoost) {
-                            settings.bitrate = 100
-                        }
-                        BitrateButton(label: "300", value: 300, currentValue: settings.bitrate, disabled: settings.gamingBoost) {
-                            settings.bitrate = 300
-                        }
-                        BitrateButton(label: "500", value: 500, currentValue: settings.bitrate, disabled: settings.gamingBoost) {
-                            settings.bitrate = 500
-                        }
-                        BitrateButton(label: "1000", value: 1000, currentValue: settings.bitrate, disabled: settings.gamingBoost) {
-                            settings.bitrate = 1000
-                        }
-                        BitrateButton(label: "2000", value: 2000, currentValue: settings.bitrate, disabled: settings.gamingBoost) {
-                            settings.bitrate = 2000
-                        }
-                    }
-
-                    HStack(spacing: 8) {
-                        Text("20")
-                            .font(.system(size: 9))
-                            .foregroundColor(.secondary)
-                        Slider(value: Binding(
-                            get: { Double(settings.bitrate) },
-                            set: { settings.bitrate = Int($0) }
-                        ), in: 20...5000, step: 10)
-                        .disabled(settings.gamingBoost)
-                        Text("5000")
-                            .font(.system(size: 9))
-                            .foregroundColor(.secondary)
-                    }
-
-                    if settings.gamingBoost {
-                        HStack(spacing: 4) {
-                            Image(systemName: "bolt.fill")
-                                .font(.system(size: 10))
-                            Text("Locked at 1000 Mbps in Gaming Boost")
-                                .font(.system(size: 10))
-                        }
-                        .foregroundColor(.orange)
-                    }
-                }
-
-                // Quality
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Quality Preset")
-                        .font(.system(size: 11))
-                        .foregroundColor(.secondary)
-
-                    Picker("", selection: $settings.quality) {
-                        Text("Ultra Low").tag("ultralow")
-                        Text("Low").tag("low")
-                        Text("Medium").tag("medium")
-                        Text("High").tag("high")
-                    }
-                    .pickerStyle(.segmented)
-                    .disabled(settings.gamingBoost)
-
-                    if settings.gamingBoost {
-                        Text("Quality locked to Ultra Low in Gaming Boost mode")
-                            .font(.system(size: 10))
-                            .foregroundColor(.orange)
-                    } else if settings.quality == "ultralow" {
-                        Text("Fastest encoding, lowest latency")
-                            .font(.system(size: 10))
-                            .foregroundColor(.green)
-                    }
+                if tab == 0 {
+                    QualityEditor(
+                        quality: usbQuality, locked: settings.gamingBoost, wireless: false,
+                        status: settings.streamsWirelessly ? nil : settings.autoStatus)
+                } else {
+                    QualityEditor(
+                        quality: $settings.wireless, locked: false, wireless: true,
+                        status: settings.streamsWirelessly ? settings.autoStatus : nil)
                 }
             }
         }
@@ -978,7 +878,7 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Enable Gaming Mode")
                             .font(.system(size: 12, weight: .medium))
-                        Text("Optimized for competitive gaming")
+                        Text("Optimized for competitive gaming, over a USB cable")
                             .font(.system(size: 10))
                             .foregroundColor(.secondary)
                     }
@@ -993,7 +893,7 @@ struct SettingsView: View {
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundColor(.green)
                                 .font(.system(size: 10))
-                            Text("High bitrate (1000 Mbps)")
+                            Text("Full bitrate (1000 Mbps)")
                                 .font(.system(size: 11))
                         }
                         HStack(spacing: 4) {
@@ -1606,6 +1506,142 @@ struct ResolutionRow: View {
     }
 }
 
+/// The quality of one kind of connection.
+struct QualityEditor: View {
+    @Binding var quality: StreamQuality
+    /// Gaming Boost has taken over.
+    let locked: Bool
+    let wireless: Bool
+    let status: String?
+
+    private var bitrates: [Int] { wireless ? [5, 10, 20, 50, 100] : [100, 300, 500, 1000, 2000] }
+    private var range: ClosedRange<Double> { wireless ? 2...200 : 20...5000 }
+
+    private func caption(_ text: String, _ color: Color = .secondary) -> some View {
+        Text(text)
+            .font(.system(size: 10))
+            .foregroundColor(color)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if wireless {
+                caption("For Wi‑Fi, Tailscale and wireless debugging.")
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("Auto")
+                        .font(.system(size: 12, weight: .medium))
+                    Spacer()
+                    Toggle("", isOn: $quality.auto)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                        .disabled(locked)
+                }
+                caption("Follows the speed and delay of the connection: less data when it gets slow, more when there is room.")
+                if quality.auto, !locked, let status = status {
+                    caption(status, .green)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text(quality.auto ? "Highest frame rate" : "Frame rate")
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+                    Spacer()
+                    Text("\(quality.refreshRate) fps")
+                        .font(.system(size: 11, weight: .medium))
+                }
+                HStack(spacing: 6) {
+                    ForEach([30, 60, 90, 120], id: \.self) { rate in
+                        BitrateButton(label: "\(rate)", value: rate, currentValue: quality.refreshRate, disabled: locked) {
+                            quality.refreshRate = rate
+                        }
+                    }
+                }
+                // Custom rate (issue #41): budget tablets can be artifact-free
+                // below a preset but not at it.
+                HStack(spacing: 8) {
+                    caption("Custom")
+                    Slider(
+                        value: Binding(
+                            get: { Double(quality.refreshRate) },
+                            set: {
+                                let rate = Int($0.rounded())
+                                if rate != quality.refreshRate { quality.refreshRate = rate }
+                            }
+                        ),
+                        in: 15...120
+                    )
+                    .disabled(locked)
+                }
+            }
+
+            if !quality.auto {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Highest bitrate")
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+                        Spacer()
+                        Text("\(locked ? 1000 : quality.bitrate) Mbps")
+                            .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                            .foregroundColor(.accentColor)
+                    }
+                    HStack(spacing: 6) {
+                        ForEach(bitrates, id: \.self) { mbps in
+                            BitrateButton(label: "\(mbps)", value: mbps, currentValue: quality.bitrate, disabled: locked) {
+                                quality.bitrate = mbps
+                            }
+                        }
+                    }
+                    HStack(spacing: 8) {
+                        caption("\(Int(range.lowerBound))")
+                        Slider(
+                            value: Binding(
+                                get: { Double(quality.bitrate) },
+                                set: {
+                                    let step = wireless ? 1.0 : 10.0
+                                    let mbps = Int(($0 / step).rounded() * step)
+                                    if mbps != quality.bitrate { quality.bitrate = mbps }
+                                }
+                            ),
+                            in: range
+                        )
+                        .disabled(locked)
+                        caption("\(Int(range.upperBound))")
+                    }
+                    caption("A still screen needs far less than this. Lower it if moving pictures arrive late.")
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Sharpness")
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
+                Picker("", selection: $quality.quality) {
+                    Text("Ultra Low").tag("ultralow")
+                    Text("Low").tag("low")
+                    Text("Medium").tag("medium")
+                    Text("High").tag("high")
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .disabled(locked)
+                caption("Higher is clearer and needs more data.")
+            }
+
+            if locked {
+                caption("Gaming Boost is on: 1000 Mbps, 120 fps and Ultra Low over the cable.", .orange)
+            }
+        }
+    }
+}
+
 struct BitrateButton: View {
     let label: String
     let value: Int
@@ -1710,6 +1746,14 @@ class DisplaySettings: ObservableObject {
     @Published var gamingBoost: Bool {
         didSet { save("gamingBoost", gamingBoost) }
     }
+    /// With refreshRate, bitrate and quality above: what goes over a USB cable.
+    @Published var usbAuto: Bool {
+        didSet { save("usbAuto", usbAuto) }
+    }
+    /// For Wi-Fi, a VPN and wireless debugging.
+    @Published var wireless: StreamQuality {
+        didSet { if let data = try? JSONEncoder().encode(wireless) { save("wirelessQuality", data) } }
+    }
     @Published var port: UInt16 {
         didSet { save("port", Int(port)) }
     }
@@ -1782,6 +1826,8 @@ class DisplaySettings: ObservableObject {
     @Published var listeningAddress: String?
     @Published var isRunning = false
     @Published var currentFPS: Double = 0
+    /// What Auto has chosen; nil while it is not in charge.
+    @Published var autoStatus: String?
     @Published var currentBitrate: Double = 0
     @Published var captureMethod: String = "Initializing..."
 
@@ -1795,6 +1841,12 @@ class DisplaySettings: ObservableObject {
         self.bitrate = defaults.object(forKey: keyPrefix + "bitrate") as? Int ?? 1000  // Default: 1000 Mbps
         self.quality = defaults.string(forKey: keyPrefix + "quality") ?? "ultralow"  // Default: fastest encoding
         self.gamingBoost = defaults.bool(forKey: keyPrefix + "gamingBoost")
+        self.usbAuto = defaults.bool(forKey: keyPrefix + "usbAuto")
+        self.wireless = defaults.data(forKey: keyPrefix + "wirelessQuality")
+            .flatMap { try? JSONDecoder().decode(StreamQuality.self, from: $0) }
+            ?? .wirelessDefault(
+                refreshRate: defaults.object(forKey: keyPrefix + "refreshRate") as? Int ?? 60,
+                quality: defaults.string(forKey: keyPrefix + "quality") ?? "ultralow")
         // Default port 54321 (was 8888 in <=0.7.1; 8888 collides with jupyter/splunk/HP printers).
         // Existing users keep their saved value.
         self.port = UInt16(defaults.object(forKey: keyPrefix + "port") as? Int ?? 54321)
@@ -1835,7 +1887,9 @@ class DisplaySettings: ObservableObject {
             gamingBoost: gamingBoost,
             touchEnabled: touchEnabled,
             positionX: hasPosition ? defaults.integer(forKey: keyPrefix + "positionX") : nil,
-            positionY: hasPosition ? defaults.integer(forKey: keyPrefix + "positionY") : nil
+            positionY: hasPosition ? defaults.integer(forKey: keyPrefix + "positionY") : nil,
+            usbAuto: usbAuto,
+            wireless: wireless
         )
     }
 
@@ -1851,6 +1905,8 @@ class DisplaySettings: ObservableObject {
         if bitrate != profile.bitrate { bitrate = profile.bitrate }
         if quality != profile.quality { quality = profile.quality }
         if gamingBoost != profile.gamingBoost { gamingBoost = profile.gamingBoost }
+        if usbAuto != (profile.usbAuto ?? false) { usbAuto = profile.usbAuto ?? false }
+        if wireless != profile.wirelessQuality { wireless = profile.wirelessQuality }
         if touchEnabled != profile.touchEnabled { touchEnabled = profile.touchEnabled }
         if let x = profile.positionX, let y = profile.positionY {
             save("positionX", x)
@@ -1909,12 +1965,35 @@ class DisplaySettings: ObservableObject {
         return gamingBoost ? 120 : refreshRate
     }
 
+    /// The display has one rate for both, so that changing from the cable to
+    /// wireless does not rebuild it. The stream has its own, up to this.
+    var displayRefreshRate: Int { max(effectiveRefreshRate, wireless.refreshRate) }
+
+    /// Whether the tablet streams through the air, or would in the chosen mode.
+    var streamsWirelessly: Bool {
+        switch clientLink {
+        case .usb: return (clientAdbLink ?? adbLink)?.isWireless ?? false
+        case .wifi, .vpn: return true
+        case nil: return connectionMode == .wireless
+        }
+    }
+
+    /// Gaming Boost is for the cable.
+    var activeQuality: (quality: StreamQuality, gamingBoost: Bool) {
+        if streamsWirelessly { return (wireless, false) }
+        return (
+            StreamQuality(
+                auto: usbAuto && !gamingBoost, bitrate: effectiveBitrate,
+                refreshRate: effectiveRefreshRate, quality: effectiveQuality),
+            gamingBoost)
+    }
+
     func toggleServer() {
         onToggleServer?()
     }
 
     func resetToDefaults() {
-        let keys = ["resolution", "refreshRate", "hiDPI", "bitrate", "quality",
+        let keys = ["resolution", "refreshRate", "hiDPI", "bitrate", "quality", "usbAuto", "wirelessQuality",
                     "gamingBoost", "port", "rotation", "flipHorizontal", "flipVertical", "showAllResolutions",
                     "customWidth", "customHeight", "touchEnabled", "autoStartStreamingOnLaunch", "startupMode"]
         for key in keys {
@@ -1927,6 +2006,8 @@ class DisplaySettings: ObservableObject {
         bitrate = 1000  // Default: 1000 Mbps
         quality = "ultralow"  // Default: fastest encoding
         gamingBoost = false
+        usbAuto = false
+        wireless = .wirelessDefault(refreshRate: 60, quality: "ultralow")
         port = 54321
         rotation = 0
         flipHorizontal = false

@@ -39,6 +39,8 @@ class ScreenCapture {
         var lastFrameTime: DispatchTime?
         var hasReceivedFirstFrame = false
         var fallbackActive = false
+        /// The newest picture was not sent, see holdsFrames.
+        var frameHeld = false
     }
 
     private struct KeyframeRequestState {
@@ -73,6 +75,9 @@ class ScreenCapture {
     private var currentQuality: String = "medium"
     private var currentGamingBoost: Bool = false
     private var currentFrameRate: Int = 60
+    private var streamConfiguration: SCStreamConfiguration?
+    /// Leave frames out while the link is behind, instead of sending them late.
+    var holdsFrames = false
 
     // Encoding pipeline state (captured by frame handler closure)
     private var encodeQueue: DispatchQueue?
@@ -184,9 +189,11 @@ class ScreenCapture {
     }
 
     /// Setup screen capture for a specific virtual display
-    func setupForVirtualDisplay(_ displayID: CGDirectDisplayID, refreshRate: Int = 60) async throws {
+    /// `frameRate`: what to stream at first, up to the display's own rate.
+    func setupForVirtualDisplay(_ displayID: CGDirectDisplayID, refreshRate: Int = 60, frameRate: Int = 60) async throws {
         self.virtualDisplayID = displayID
         self.refreshRate = refreshRate
+        currentFrameRate = frameRate
         try await setupDisplay()
         try await setupStream()
         await MainActor.run { registerWakeObservers() }
@@ -324,7 +331,7 @@ class ScreenCapture {
 
         // Physical pixels for full Retina sharpness, clamped when H.264 (SCStream scales)
         let (width, height) = encodeSize(for: codec)
-        let fps = refreshRate
+        let fps = min(refreshRate, currentFrameRate)
 
         // Keep a local reference. `streamOutput` is cleared by the restart, fallback
         // and stop paths, so force-unwrapping the property further down races with
@@ -367,6 +374,7 @@ class ScreenCapture {
         try scStream.addStreamOutput(output, type: .screen, sampleHandlerQueue: .global(qos: .userInteractive))
 
         stream = scStream
+        streamConfiguration = config
         debugLog("Stream configured: \(width)x\(height) @ \(fps)fps (with delegate)")
     }
 
@@ -398,6 +406,12 @@ class ScreenCapture {
 
             let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
 
+            if self.holdsFrames, self.currentServer?.linkMeter.isBehind(at: StreamingServer.clock()) == true {
+                if let imageBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) { self.lastPixelBuffer = imageBuffer }
+                self.stateLock.withLock { $0.frameHeld = true }
+                return
+            }
+
             // Backpressure: skip if encode queue already has 2+ frames pending
             let pending = OSAtomicAdd32(0, &self.pendingEncodes)
             if pending >= 2 {
@@ -406,6 +420,7 @@ class ScreenCapture {
 
             if let imageBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) {
                 self.lastPixelBuffer = imageBuffer
+                self.stateLock.withLock { $0.frameHeld = false }
                 OSAtomicIncrement32(&self.pendingEncodes)
                 queue.async {
                     self.encoder?.encode(pixelBuffer: imageBuffer, presentationTimeStamp: pts)
@@ -738,8 +753,36 @@ class ScreenCapture {
 
     // MARK: - Settings update
 
-    func updateEncoderSettings(bitrateMbps: Int, quality: String, gamingBoost: Bool) {
-        encoder?.updateSettings(bitrateMbps: bitrateMbps, quality: quality, gamingBoost: gamingBoost)
+    func updateEncoderSettings(bitrateMbps: Int, quality: String, gamingBoost: Bool, frameRate: Int) {
+        // Also for an encoder that is built later.
+        currentBitrateMbps = bitrateMbps
+        currentQuality = quality
+        currentGamingBoost = gamingBoost
+        let rateChanged = frameRate != currentFrameRate
+        currentFrameRate = frameRate
+        encoder?.updateSettings(bitrateMbps: bitrateMbps, quality: quality, gamingBoost: gamingBoost, frameRate: frameRate)
+
+        guard rateChanged, let stream = stream, let config = streamConfiguration else { return }
+        config.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(min(refreshRate, frameRate)))
+        Task {
+            do {
+                try await stream.updateConfiguration(config)
+            } catch {
+                debugLog("Frame rate not changed: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    /// The link has caught up. A screen that stopped moving sends nothing new,
+    /// so without this the tablet would keep an old picture.
+    func sendHeldFrame() {
+        let held = stateLock.withLock { state -> Bool in
+            defer { state.frameHeld = false }
+            return state.frameHeld
+        }
+        guard held, let encoder, let cached = lastPixelBuffer else { return }
+        let pts = CMTime(value: CMTimeValue(DispatchTime.now().uptimeNanoseconds / 1000), timescale: 1_000_000)
+        encodeQueue?.async { encoder.encode(pixelBuffer: cached, presentationTimeStamp: pts) }
     }
 
     /// Switch the wire codec. No-op when unchanged. When changed mid-stream,
@@ -829,6 +872,7 @@ class ScreenCapture {
             state.lastFrameTime = nil
             state.hasReceivedFirstFrame = false
             state.fallbackActive = false
+            state.frameHeld = false
         }
         restartAttempted = false
         unregisterWakeObservers()
