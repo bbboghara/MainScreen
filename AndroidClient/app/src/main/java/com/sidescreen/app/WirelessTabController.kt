@@ -223,7 +223,7 @@ class WirelessTabController(
                 views.repairTitle.text = "⚠ Couldn't reach $name"
                 views.repairMessage.text =
                     "No response" + (current?.let { " at ${it.addressLabel}" } ?: "") + ".\n\n" +
-                    "Check that the Mac is on, Side Screen is running, and both devices are on the same " +
+                    "Check that the Mac is on, Main Screen is running, and both devices are on the same " +
                     "Wi-Fi or VPN. If the Mac's address or port changed, scan its QR code again."
             }
             is StreamClient.WirelessConnectError.TokenRejected -> {

@@ -2,24 +2,13 @@
 
 <div align="center">
 
-<img src="resources/logo/sidescreen-icon.png" alt="Side Screen" width="128"/>
+<img src="resources/logo/main-screen-icon.png" alt="Main Screen" width="128"/>
 
-<h1>Side Screen</h1>
+<h1>Main Screen</h1>
 
-<p><em>Turn your Android tablet into a second display for macOS — USB-C or wireless over WiFi</em></p>
+<p><em>Use your Android tablet as the main screen of a Mac mini, over USB-C or Wi-Fi</em></p>
 
-<p>
-  <img src="https://img.shields.io/github/v/release/tranvuongquocdat/SideScreen?style=for-the-badge&label=version&color=blue" alt="Version">
-  <a href="https://github.com/tranvuongquocdat/SideScreen/blob/main/LICENSE">
-    <img src="https://img.shields.io/github/license/tranvuongquocdat/SideScreen?style=for-the-badge&color=34C759" alt="License">
-  </a>
-  <a href="https://github.com/tranvuongquocdat/SideScreen/stargazers">
-    <img src="https://img.shields.io/github/stars/tranvuongquocdat/SideScreen?style=for-the-badge&color=FF9500" alt="Stars">
-  </a>
-  <a href="https://github.com/tranvuongquocdat/SideScreen/releases">
-    <img src="https://img.shields.io/github/downloads/tranvuongquocdat/SideScreen/total?style=for-the-badge&color=8E44AD&label=downloads" alt="Downloads">
-  </a>
-</p>
+<p>Based on <a href="https://github.com/tranvuongquocdat/SideScreen">Side Screen</a> by tranvuongquocdat. Modified since December 2026, under the same GPL-3.0 license. This is not the official app: the downloads, website and support links below belong to the original.</p>
 
 ![Swift](https://img.shields.io/badge/Swift-FA7343?style=for-the-badge&logo=swift&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)
