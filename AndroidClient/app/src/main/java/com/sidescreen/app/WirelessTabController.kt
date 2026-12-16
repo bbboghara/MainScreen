@@ -233,6 +233,14 @@ class WirelessTabController(
         showConnecting("Reconnecting to $currentName", "The connection dropped. This goes on until the Mac answers.")
     }
 
+    fun showSwitching(toCable: Boolean) {
+        if (toCable) {
+            showConnecting("Switching to USB", "The cable is plugged in.")
+        } else {
+            showConnecting("Switching to wireless", "The cable was unplugged.")
+        }
+    }
+
     fun onConnectError(error: StreamClient.WirelessConnectError) {
         val name = current?.displayName ?: "your Mac"
         val canRetry = error.mayPass

@@ -17,6 +17,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -35,6 +36,7 @@ import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.constraintlayout.widget.ConstraintSet
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.slider.Slider
 import com.google.android.material.switchmaterial.SwitchMaterial
@@ -43,6 +45,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.net.InetSocketAddress
 import java.net.Socket
 
@@ -110,6 +113,18 @@ class MainActivity : AppCompatActivity() {
 
     /** The connection dropped, and the app is waiting for the next attempt or making it. */
     private var reconnecting = false
+
+    // Moving a wireless connection to the cable and back. UI thread only.
+    private val cableSwitch = CableSwitch()
+
+    /** The user chose wireless, and the connection goes through the cable for now. */
+    private var onCable = false
+
+    /** The old connection is being closed to make room for the one over the other link. */
+    private var switchingLink = false
+
+    /** This Mac can be asked over USB without dropping the tablet it serves; older Mac apps cannot. */
+    private var macAnswersWhileBusy = false
     private var framesWithoutDecoder = 0
     private var usbHost = "127.0.0.1"
     private var usbPort = 54321
@@ -158,6 +173,7 @@ class MainActivity : AppCompatActivity() {
         startChecklistUpdates()
         setupModeToggle()
         setupWirelessController()
+        watchCable()
     }
 
     private fun setupModeToggle() {
@@ -600,6 +616,7 @@ class MainActivity : AppCompatActivity() {
         val view = dialog.findViewById<View>(android.R.id.content)
         val showStatsSwitch = view.findViewById<SwitchMaterial>(R.id.showStatsSwitch)
         val hideSettingsSwitch = view.findViewById<SwitchMaterial>(R.id.hideSettingsSwitch)
+        val usbSwitch = view.findViewById<SwitchMaterial>(R.id.usbSwitch)
         val opacitySlider = view.findViewById<Slider>(R.id.opacitySlider)
         val opacityValue = view.findViewById<TextView>(R.id.opacityValue)
         val resetButton = view.findViewById<View>(R.id.resetPositionButton)
@@ -627,6 +644,7 @@ class MainActivity : AppCompatActivity() {
         // Load current settings
         showStatsSwitch.isChecked = prefs.showStatsOverlay
         hideSettingsSwitch.isChecked = prefs.hideSettingsButton
+        usbSwitch.isChecked = prefs.switchToUsb
         opacitySlider.value = prefs.overlayOpacity
         opacityValue.text = "${(prefs.overlayOpacity * 100).toInt()}%"
 
@@ -677,6 +695,8 @@ class MainActivity : AppCompatActivity() {
                     ).show()
             }
         }
+
+        usbSwitch.setOnCheckedChangeListener { _, isChecked -> prefs.switchToUsb = isChecked }
 
         opacitySlider.addOnChangeListener { _, value, _ ->
             prefs.overlayOpacity = value
@@ -774,7 +794,7 @@ class MainActivity : AppCompatActivity() {
     /** "Connected over" in the settings panel. */
     private fun updateConnectionRow() {
         val dialog = settingsDialog ?: return
-        val wireless = prefs.connectionMode == ConnectionMode.WIRELESS
+        val wireless = prefs.connectionMode == ConnectionMode.WIRELESS && !onCable
         val host = streamClient?.connectedHost?.takeIf { isConnected }
         dialog.findViewById<TextView>(R.id.connectionLink).text =
             when {
@@ -1230,7 +1250,12 @@ class MainActivity : AppCompatActivity() {
 
         client.onSoundOutput = { runOnUiThread { updateSideButtons() } }
         client.onTypingStatus = { status ->
-            runOnUiThread { if (client === streamClient && !client.isClosed) typing.onStatus(status) }
+            runOnUiThread {
+                if (client === streamClient && !client.isClosed) {
+                    macAnswersWhileBusy = true
+                    typing.onStatus(status)
+                }
+            }
         }
 
         client.onCodecSelected = { isHevc -> onStreamCodecSelected(isHevc) }
@@ -1288,7 +1313,7 @@ class MainActivity : AppCompatActivity() {
             // not in MainActivity.connectWireless's coroutine after the
             // receive loop returns (that runs AFTER disconnect, causing
             // a stale CONNECTED transition that hides the saved Macs).
-            if (prefs.connectionMode == ConnectionMode.WIRELESS) {
+            if (prefs.connectionMode == ConnectionMode.WIRELESS && !onCable) {
                 if (client.isEncrypted) acceptsUnencrypted = false
                 wirelessController.onConnectSuccess(client.connectedHost, client.isEncrypted)
             }
@@ -1311,6 +1336,7 @@ class MainActivity : AppCompatActivity() {
     private var acceptsUnencrypted = false
 
     private fun onSessionEnded(client: StreamClient) {
+        if (switchingLink) return
         if (!wantsConnection) {
             showIdle()
             return
@@ -1318,6 +1344,11 @@ class MainActivity : AppCompatActivity() {
         val wait = reconnectPolicy.onDropped(client.sessionEnd, client.sessionLengthMs)
         mainDiag("Connection dropped (${client.sessionEnd}), next attempt in $wait ms")
         if (wait != null) {
+            if (onCable && client.sessionLengthMs < CableSwitch.HELD_MS) {
+                leaveCable()
+            } else if (!hasCableToComputer()) {
+                onCable = false
+            }
             scheduleReconnect(wait)
         } else {
             disconnect()
@@ -1354,6 +1385,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun reconnectNow() {
+        if (onCable) {
+            // The Mac bridges its own port, which the pairing knows.
+            connect("127.0.0.1", wirelessController.reconnectTarget()?.port ?: usbPort, again = true)
+            return
+        }
         if (prefs.connectionMode == ConnectionMode.USB) {
             connect(usbHost, usbPort, again = true)
             return
@@ -1371,6 +1407,59 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun watchCable() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    checkCable()
+                    kotlinx.coroutines.delay(CableSwitch.CHECK_MS)
+                }
+            }
+        }
+    }
+
+    private suspend fun checkCable() {
+        val cable = hasCableToComputer() && isUsbDebuggingOn()
+        if (onCable) {
+            if (isConnected && !cable) switchLink(toCable = false)
+            return
+        }
+        val ask = cableSwitch.shouldAsk(cable, SystemClock.elapsedRealtime())
+        if (!ask || !canMoveToCable()) return
+        val port = wirelessController.reconnectTarget()?.port ?: return
+        val answers = withContext(Dispatchers.IO) { checkServerRunning("127.0.0.1", port) }
+        when {
+            !answers -> cableSwitch.onNoAnswer(SystemClock.elapsedRealtime())
+            canMoveToCable() -> switchLink(toCable = true)
+        }
+    }
+
+    /** Also while wireless is being brought back: the cable may be what still works. */
+    private fun canMoveToCable(): Boolean =
+        prefs.switchToUsb &&
+            !onCable &&
+            prefs.connectionMode == ConnectionMode.WIRELESS &&
+            wantsConnection &&
+            (isConnected || reconnecting) &&
+            macAnswersWhileBusy
+
+    private fun switchLink(toCable: Boolean) {
+        mainDiag(if (toCable) "Cable plugged in, switching to USB" else "Cable unplugged, switching to wireless")
+        onCable = toCable
+        reconnecting = true
+        switchingLink = true
+        streamClient?.disconnect()
+        switchingLink = false
+        wirelessController.showSwitching(toCable)
+        reconnectNow()
+    }
+
+    /** USB did not work out: back to what the user chose, and no new try for a while. */
+    private fun leaveCable() {
+        onCable = false
+        cableSwitch.onTrouble(SystemClock.elapsedRealtime())
+    }
+
     /**
      * Makes [client] the one connection of this screen.
      *
@@ -1386,6 +1475,8 @@ class MainActivity : AppCompatActivity() {
         wantsConnection = true
         if (!again) {
             reconnecting = false
+            onCable = false
+            macAnswersWhileBusy = false
             reconnectPolicy.reset()
         }
         setupStreamClientCallbacks(client)
@@ -1406,6 +1497,7 @@ class MainActivity : AppCompatActivity() {
         runOnUiThread {
             if (client !== streamClient || !wantsConnection || isDestroyed) return@runOnUiThread
             if (reconnecting && canRetry) {
+                if (onCable) leaveCable()
                 scheduleReconnect(reconnectPolicy.onAttemptFailed())
             } else {
                 disconnect()
@@ -1652,6 +1744,7 @@ class MainActivity : AppCompatActivity() {
     private fun disconnect() {
         wantsConnection = false
         reconnecting = false
+        onCable = false
         reconnectTimer?.cancel()
         reconnectPolicy.reset()
         stopPingTimer()

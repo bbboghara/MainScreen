@@ -41,6 +41,11 @@ class PreferencesManager(
         get() = prefs.getBoolean("hide_settings_button", false)
         set(value) = prefs.edit().putBoolean("hide_settings_button", value).apply()
 
+    /** Move a wireless connection to the cable while one is plugged in. */
+    var switchToUsb: Boolean
+        get() = prefs.getBoolean("switch_to_usb", true)
+        set(value) = prefs.edit().putBoolean("switch_to_usb", value).apply()
+
     var connectionMode: ConnectionMode
         get() = ConnectionMode.fromName(prefs.getString("connection_mode", null))
         set(value) = prefs.edit().putString("connection_mode", value.name).apply()
