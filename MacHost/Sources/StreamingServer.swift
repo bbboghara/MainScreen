@@ -221,6 +221,8 @@ class StreamingServer {
     var onTouchEvent: ((Float, Float, Int, Int, Float, Float) -> Void)?
     /// On the main queue, and only while typing is allowed.
     var onTyping: ((TypingInput) -> Void)?
+    /// See TypingStatus.of.
+    var openAdbAttached = false
     var accessibilityGranted: () -> Bool = { AXIsProcessTrusted() }
     var onStats: ((Double, Double) -> Void)?
     var onKeyframeRequested: ((Bool) -> Void)?
@@ -1092,7 +1094,12 @@ class StreamingServer {
                 case .incomplete:
                     return
                 case .malformed:
-                    consumeInputBytes(1)
+                    // Reading on would take typed text for messages, and log it.
+                    debugLog("Typing message makes no sense — disconnecting")
+                    isReceiving = false
+                    inputBuffer.removeAll(keepingCapacity: true)
+                    connection.cancel()
+                    return
                 case .message(let length, let input):
                     consumeInputBytes(1 + length)
                     guard let input = input else {
@@ -1115,7 +1122,7 @@ class StreamingServer {
     }
 
     private var typingStatus: TypingStatus {
-        .of(link: admittedLink, inputEnabled: touchEnabled, trusted: accessibilityGranted())
+        .of(link: admittedLink, openAdb: openAdbAttached, inputEnabled: touchEnabled, trusted: accessibilityGranted())
     }
 
     private func sendTypingStatus(to conn: NWConnection) {

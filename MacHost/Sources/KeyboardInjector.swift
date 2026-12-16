@@ -94,7 +94,7 @@ final class KeyboardInjector {
         let code: UInt16
         if let special = special {
             code = special.keyCode
-        } else if let found = Self.keyCode(for: Character(UnicodeScalar(key))) {
+        } else if let found = Self.keyCode(for: Character(UnicodeScalar(key)), command: modifiers.contains(.command)) {
             code = found.code
             if found.shift { modifiers.insert(.shift) }
         } else {
@@ -168,7 +168,8 @@ final class KeyboardInjector {
     // MARK: - Layout
 
     /// Where a character sits on the Mac's current layout, for shortcuts.
-    static func keyCode(for character: Character) -> (code: UInt16, shift: Bool)? {
+    /// Some layouts differ while Cmd is held, so that counts first for Cmd shortcuts.
+    static func keyCode(for character: Character, command: Bool = false) -> (code: UInt16, shift: Bool)? {
         guard let input = TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue(),
               let pointer = TISGetInputSourceProperty(input, kTISPropertyUnicodeKeyLayoutData)
         else { return nil }
@@ -176,14 +177,16 @@ final class KeyboardInjector {
         let wanted = String(character)
         return layout.withUnsafeBytes { raw -> (code: UInt16, shift: Bool)? in
             guard let base = raw.bindMemory(to: UCKeyboardLayout.self).baseAddress else { return nil }
-            for shift in [false, true] {
+            let plain = [(false, false), (false, true)], withCommand = [(true, false), (true, true)]
+            for (cmd, shift) in command ? withCommand + plain : plain + withCommand {
+                let held = (cmd ? UInt32(cmdKey >> 8) : 0) | (shift ? UInt32(shiftKey >> 8) : 0)
                 // Keypad keys (65...92) give the same characters; the main ones come first.
                 for code in UInt16(0)..<128 where !(65...92).contains(code) {
                     var dead: UInt32 = 0
                     var length = 0
                     var units = [UniChar](repeating: 0, count: 4)
                     let status = UCKeyTranslate(
-                        base, code, UInt16(kUCKeyActionDown), shift ? UInt32(shiftKey >> 8) : 0,
+                        base, code, UInt16(kUCKeyActionDown), held,
                         UInt32(LMGetKbdType()), OptionBits(kUCKeyTranslateNoDeadKeysMask),
                         &dead, units.count, &length, &units
                     )

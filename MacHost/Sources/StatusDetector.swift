@@ -68,6 +68,18 @@ enum StatusDetector {
         (states ?? []).filter { $0.state == "device" }.map(\.serial)
     }
 
+    /// adb over a network that is not encrypted: `adb tcpip`, unlike Android's
+    /// own wireless debugging when it was found by name, or Tailscale (100.64/10).
+    static func isOpenNetwork(_ serial: String) -> Bool {
+        if serial.hasSuffix("._adb-tls-connect._tcp") { return false }
+        if serial.hasSuffix("._adb._tcp") { return true }
+        guard let colon = serial.lastIndex(of: ":"), Int(serial[serial.index(after: colon)...]) != nil else { return false }
+        let host = serial[..<colon]
+        if host == "localhost" || host.hasPrefix("127.") { return false }
+        let octets = host.split(separator: ".").compactMap { Int($0) }
+        return !(octets.count == 4 && octets[0] == 100 && (64...127).contains(octets[1]))
+    }
+
     static func usbDevices() -> [String] {
         ready(usbDeviceStates())
     }

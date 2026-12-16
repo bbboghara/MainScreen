@@ -10,8 +10,10 @@ enum TypingStatus: UInt8 {
     /// macOS has not granted Accessibility.
     case needsAccessibility = 3
 
-    static func of(link: ClientLink, inputEnabled: Bool, trusted: Bool) -> TypingStatus {
-        guard link != .wifi else { return .needsPrivateLink }
+    /// `openAdb`: a tablet is attached to adb over an unencrypted network, so
+    /// what looks like USB may be plain Wi-Fi.
+    static func of(link: ClientLink, openAdb: Bool = false, inputEnabled: Bool, trusted: Bool) -> TypingStatus {
+        guard link != .wifi, !(link == .usb && openAdb) else { return .needsPrivateLink }
         guard inputEnabled else { return .inputOff }
         return trusted ? .allowed : .needsAccessibility
     }
@@ -99,7 +101,7 @@ enum TypingCodec {
 
     enum Parsed: Equatable {
         case incomplete
-        /// Not a typing message: skip only the type byte.
+        /// Where the next message starts is unknown.
         case malformed
         /// `input` is nil when the secret is wrong or the content makes no sense.
         case message(length: Int, input: TypingInput?)
