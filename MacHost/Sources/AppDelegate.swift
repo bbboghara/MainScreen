@@ -1019,6 +1019,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         screenCapture?.stopStreaming()
         streamingServer?.stop()
+        // stop() does not report the client as disconnected.
+        keyboard.releaseAll()
         virtualDisplayManager?.destroyDisplay()
 
         screenCapture = nil
