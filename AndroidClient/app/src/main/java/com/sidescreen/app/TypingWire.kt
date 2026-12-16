@@ -107,17 +107,21 @@ object TypingWire {
     /** The Mac takes 4096 bytes at a time, and a character needs up to four. */
     private const val MAX_CODE_POINTS = 1000
 
-    private const val MAX_PROOFS = 8
+    /** The Mac takes this many proofs for one challenge. */
+    const val MAX_PROOFS = 8
 
     /**
      * Shows that this tablet knows the Mac's pairing key, without sending it.
      * Over USB nothing says which Mac this is, so there is a proof for each.
+     *
+     * @param tokens at most [MAX_PROOFS]
      */
     fun encodeProofs(
         tokens: List<ByteArray>,
         challenge: ByteArray,
     ): ByteArray {
-        val proofs = tokens.take(MAX_PROOFS).map { proof(it, challenge) }
+        require(tokens.size in 1..MAX_PROOFS)
+        val proofs = tokens.map { proof(it, challenge) }
         val header = byteArrayOf(MESSAGE_PROOF.toByte(), proofs.size.toByte())
         return proofs.fold(header) { message, proof -> message + proof }
     }
