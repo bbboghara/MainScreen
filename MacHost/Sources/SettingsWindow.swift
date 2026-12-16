@@ -232,11 +232,12 @@ struct SettingsView: View {
                     }
                     Spacer(minLength: 0)
                 }
-                Text("Turn your tablet into a second display")
+                Text("Turn your tablet into a primary or secondary display")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundColor(.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .contentShape(Rectangle())
         }
@@ -1472,7 +1473,7 @@ struct AboutContent: View {
 
                 Divider()
 
-                Text("Turns an Android tablet or phone into a second display for your Mac — over USB or Wi‑Fi, with touch control. Based on Side Screen by tranvuongquocdat. Free and open source (GPL-3.0).")
+                Text("Turns an Android tablet or phone into a primary or secondary display for your Mac — over USB or Wi‑Fi, with touch control. Based on Side Screen by tranvuongquocdat. Free and open source (GPL-3.0).")
                     .font(.system(size: 12))
                     .foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
