@@ -80,6 +80,30 @@ class TypingWireTest {
     }
 
     @Test
+    fun `a changed word replaces the one on the Mac`() {
+        val word = ComposingText()
+        word.update("teh")
+        assertEquals(ComposingText.Edit(2, "he"), word.replace(3, "the"))
+        // Also when the keyboard has just let go of the word.
+        word.update("teh")
+        word.finish()
+        assertEquals(ComposingText.Edit(2, "he"), word.replace(3, "the"))
+        // But not once the cursor can be elsewhere.
+        word.update("teh")
+        word.finish()
+        word.reset()
+        assertEquals(ComposingText.Edit(0, "the"), word.replace(3, "the"))
+    }
+
+    @Test
+    fun `a changed word of another script is sent once`() {
+        val word = ComposingText()
+        word.update("ન")
+        assertEquals(ComposingText.Edit(0, "નમ"), word.replace(1, "નમ"))
+        assertEquals("", word.waiting)
+    }
+
+    @Test
     fun `waiting text is sent when the keyboard leaves it`() {
         val word = ComposingText()
         word.update("ન")

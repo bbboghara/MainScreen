@@ -1,6 +1,7 @@
 package com.sidescreen.app
 
 import android.content.Context
+import android.os.Build
 import android.text.InputType
 import android.util.AttributeSet
 import android.view.KeyEvent
@@ -8,6 +9,9 @@ import android.view.View
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
+import android.view.inputmethod.TextAttribute
+import androidx.annotation.RequiresApi
+import kotlin.math.abs
 
 /**
  * What the on-screen keyboard types into. It shows nothing and keeps nothing:
@@ -41,7 +45,12 @@ class TypingView
         }
 
         /** Sends what is still waiting, so that the next key comes after it. */
-        fun finishWord() = emit(composing.finish())
+        fun finishWord() {
+            emit(composing.finish())
+            composing.reset()
+        }
+
+        val isWriting get() = composing.isWriting
 
         override fun onCheckIsTextEditor() = true
 
@@ -90,6 +99,19 @@ class TypingView
                 return true
             }
 
+            /** How keyboards swap a word for another suggestion since Android 14. */
+            @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+            override fun replaceText(
+                start: Int,
+                end: Int,
+                text: CharSequence,
+                newCursorPosition: Int,
+                textAttribute: TextAttribute?,
+            ): Boolean {
+                emit(composing.replace(abs(end - start), text.toString()))
+                return true
+            }
+
             // The text already on the Mac cannot be picked up again.
             override fun setComposingRegion(
                 start: Int,
@@ -112,6 +134,7 @@ class TypingView
                 beforeLength: Int,
                 afterLength: Int,
             ): Boolean {
+                finishWord()
                 if (beforeLength > 0) listener?.onKeyTap(MacKey.BACKSPACE, beforeLength)
                 if (afterLength > 0) listener?.onKeyTap(MacKey.FORWARD_DELETE, afterLength)
                 return true
@@ -123,13 +146,13 @@ class TypingView
             ) = deleteSurroundingText(beforeLength, afterLength)
 
             override fun performEditorAction(actionCode: Int): Boolean {
-                emit(composing.finish())
+                finishWord()
                 listener?.onKeyTap(MacKey.ENTER, 1)
                 return true
             }
 
             override fun sendKeyEvent(event: KeyEvent): Boolean {
-                if (event.action == KeyEvent.ACTION_DOWN) emit(composing.finish())
+                if (event.action == KeyEvent.ACTION_DOWN) finishWord()
                 return listener?.onKey(event) ?: false
             }
         }
