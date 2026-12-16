@@ -1435,7 +1435,7 @@ struct SidebarItem: View {
     }
 }
 
-/// The About page: version and updates, what the app is, links, support, credits.
+/// The About page: version and updates, what the app is, links, credits.
 struct AboutContent: View {
     @ObservedObject var updater: AppUpdater
 
@@ -1479,37 +1479,8 @@ struct AboutContent: View {
             }
             .frostedCard()
 
-            // SideScreen Pro: what it adds, and the way to its page.
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text("SideScreen Pro")
-                            .font(.system(size: 12, weight: .semibold))
-                        ProBadge()
-                    }
-                    Text("Two or three tablets at once, each as its own display, and the Mac's sound on the tablet.")
-                        .font(.system(size: 11))
-                        .foregroundColor(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-                Link(destination: AppInfo.pro) {
-                    Text("Upgrade to Pro")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background { Capsule().fill(Color.accentColor) }
-                }
-                .buttonStyle(.plain)
-                .help("Opens the SideScreen Pro page")
-            }
-            .frostedCard()
-
             FrostedGroupBox(title: "Links", icon: "link") {
                 VStack(spacing: 10) {
-                    linkRow("Website", "sidescreen.dev", AppInfo.website)
-                    Divider()
                     linkRow("GitHub", "Source code", AppInfo.github)
                     Divider()
                     linkRow("What's New", "Release notes", AppInfo.changelog)
@@ -1518,32 +1489,9 @@ struct AboutContent: View {
                 }
             }
 
-            HStack(spacing: 12) {
-                Text("If you find Side Screen useful, support the developer — it keeps me motivated to build more useful things.")
-                    .font(.system(size: 12))
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                Link(destination: AppInfo.donate) {
-                    HStack(spacing: 4) {
-                        Text("Support")
-                        Image(systemName: "heart.fill")
-                            .foregroundColor(.red)
-                    }
-                    .font(.system(size: 12, weight: .medium))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background { Capsule().fill(.ultraThinMaterial) }
-                    .overlay { Capsule().strokeBorder(Color.primary.opacity(0.1), lineWidth: 1) }
-                }
-                .buttonStyle(.plain)
-            }
-            .frostedCard()
-
             HStack(spacing: 4) {
                 Spacer()
-                Text("Developed by Tran Vuong Quoc Dat with")
-                Image(systemName: "heart.fill")
-                    .foregroundColor(.red)
+                Text("Built on Side Screen by Tran Vuong Quoc Dat")
                 Spacer()
             }
             .font(.system(size: 11))
