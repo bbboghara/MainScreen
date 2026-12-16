@@ -45,12 +45,15 @@ private enum WireMessage {
     /// The last thing sent before the connection closes, so an app that does
     /// not know it disconnects as it would have anyway.
     static let replaced: UInt8 = 19
-    // 28–31: typing. Control characters on purpose: they do not occur in the
+    // 27–31: typing. Control characters on purpose: they do not occur in the
     // text of an HTTP request that reaches this port by mistake.
     /// Client→server, payload-free: "may I type?" Asked on connecting and
     /// each time the keyboard opens. Macs that predate it skip the byte.
     static let typingRequest: UInt8 = 28
-    /// Server→client, 1-byte TypingStatus + the connection's 8-byte secret.
+    /// Client→server, TypingCodec: the answer to needsProof.
+    static let typingProof: UInt8 = 27
+    /// Server→client, 1-byte TypingStatus + 8 bytes: the connection's secret
+    /// when allowed, the challenge with needsProof, otherwise zeros.
     /// Sent ONLY to clients that sent typingRequest.
     static let typingStatus: UInt8 = 29
     /// Client→server, TypingCodec: text, and a key with its modifiers.
@@ -312,6 +315,11 @@ class StreamingServer {
     private var admittedLink: ClientLink = .wifi
     /// Only the admitted client was told it, see TypingCodec.
     private var typingSecret = Data()
+    private var typingChallenge = Data()
+    /// Network clients showed the pairing key to get in; USB ones have not yet.
+    private var typingProven = false
+    /// Also needed while Wi-Fi is closed, when expectedAuthToken is nil.
+    var pairingToken: () -> Data = { WirelessAuth.loadOrCreate() }
     /// Max decode size reported by the connected client (issue #41).
     private(set) var clientDecodeLimits: (width: Int, height: Int)?
     /// Sustainable decode size per frame rate (type 14), keyed by fps.
@@ -465,7 +473,8 @@ class StreamingServer {
     }
 
     /// Switch to a new token (nil while Wi-Fi is closed) and drop every
-    /// network client let in with the old one. USB clients are untouched.
+    /// network client let in with the old one. USB clients stay, but have to
+    /// prove again that they are paired before they can type.
     ///
     /// The pairing code goes first: redeemed after the swap, one that was on
     /// screen before the reset would hand out the new token.
@@ -475,6 +484,7 @@ class StreamingServer {
         networkQueue.async { [weak self] in
             guard let self = self else { return }
             self.pendingConnections.filter { !$0.endpoint.isLoopback }.forEach { $0.cancel() }
+            if self.admittedLink == .usb { self.typingProven = false }
             if let current = self.connection, !current.endpoint.isLoopback {
                 debugLog("Token reset — disconnecting the Wi-Fi client")
                 self.connectionEnded(current)
@@ -513,7 +523,9 @@ class StreamingServer {
         clientSupportsFrameMetadata = false
         clientIsAvcOnly = false
         admittedLink = Self.link(of: conn)
-        typingSecret = Data((0..<TypingCodec.secretLength).map { _ in UInt8.random(in: .min ... .max) })
+        typingSecret = Self.randomBytes(TypingCodec.secretLength)
+        typingChallenge = Self.randomBytes(TypingCodec.secretLength)
+        typingProven = admittedLink != .usb
         clientDecodeLimits = nil
         clientDecodeLimitTable = nil
         clientSupportsDesktopGeometry = false
@@ -580,6 +592,10 @@ class StreamingServer {
     private static func isOverVPN(_ conn: NWConnection) -> Bool {
         guard case .hostPort(let host, _)? = conn.currentPath?.localEndpoint else { return false }
         return LANAddressResolver.vpnIPv4s().contains(host.addressString)
+    }
+
+    private static func randomBytes(_ count: Int) -> Data {
+        Data((0..<count).map { _ in UInt8.random(in: .min ... .max) })
     }
 
     private static func link(of conn: NWConnection) -> ClientLink {
@@ -1085,6 +1101,19 @@ class StreamingServer {
                 consumeInputBytes(1)
                 sendTypingStatus(to: connection)
 
+            case WireMessage.typingProof:
+                guard let proofs = TypingCodec.parseProofs(Data(inputBuffer.dropFirst())) else { return }
+                guard !proofs.isEmpty else {
+                    refuseNonsense(from: connection)
+                    return
+                }
+                consumeInputBytes(2 + proofs.count * TypingCodec.proofLength)
+                let expected = TypingCodec.proof(token: pairingToken(), challenge: typingChallenge)
+                // Each challenge is good for one try.
+                typingChallenge = Self.randomBytes(TypingCodec.secretLength)
+                if proofs.contains(where: { WirelessAuth.validate($0, expected: expected) }) { typingProven = true }
+                sendTypingStatus(to: connection, afterProof: true)
+
             case WireMessage.typedText, WireMessage.typedKey:
                 let body = Data(inputBuffer.dropFirst())
                 let parsed = msgType == WireMessage.typedText
@@ -1094,11 +1123,7 @@ class StreamingServer {
                 case .incomplete:
                     return
                 case .malformed:
-                    // Reading on would take typed text for messages, and log it.
-                    debugLog("Typing message makes no sense — disconnecting")
-                    isReceiving = false
-                    inputBuffer.removeAll(keepingCapacity: true)
-                    connection.cancel()
+                    refuseNonsense(from: connection)
                     return
                 case .message(let length, let input):
                     consumeInputBytes(1 + length)
@@ -1122,14 +1147,30 @@ class StreamingServer {
     }
 
     private var typingStatus: TypingStatus {
-        .of(link: admittedLink, openAdb: openAdbAttached, inputEnabled: touchEnabled, trusted: accessibilityGranted())
+        .of(link: admittedLink, openAdb: openAdbAttached, inputEnabled: touchEnabled,
+            trusted: accessibilityGranted(), proven: typingProven)
     }
 
-    private func sendTypingStatus(to conn: NWConnection) {
-        let status = typingStatus
+    /// Reading on would take typed text for messages, and log it.
+    private func refuseNonsense(from conn: NWConnection) {
+        debugLog("Typing message makes no sense — disconnecting")
+        isReceiving = false
+        inputBuffer.removeAll(keepingCapacity: true)
+        conn.cancel()
+    }
+
+    private func sendTypingStatus(to conn: NWConnection, afterProof: Bool = false) {
+        var status = typingStatus
+        if afterProof, status == .needsProof { status = .notPaired }
+        let extra: Data
+        switch status {
+        case .allowed: extra = typingSecret
+        case .needsProof: extra = typingChallenge
+        default: extra = Data(count: TypingCodec.secretLength)
+        }
         debugLog("Typing from the tablet: \(status)")
         conn.send(
-            content: Data([WireMessage.typingStatus, status.rawValue]) + typingSecret,
+            content: Data([WireMessage.typingStatus, status.rawValue]) + extra,
             completion: .contentProcessed { _ in }
         )
     }

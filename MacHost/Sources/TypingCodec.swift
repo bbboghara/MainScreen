@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Whether the tablet may type on this Mac right now; the raw value is sent.
@@ -9,13 +10,18 @@ enum TypingStatus: UInt8 {
     case inputOff = 2
     /// macOS has not granted Accessibility.
     case needsAccessibility = 3
+    /// Over USB: prove first that you are paired. Comes with a challenge.
+    case needsProof = 4
+    /// The proof fits no tablet that is paired now.
+    case notPaired = 5
 
     /// `openAdb`: a tablet is attached to adb over an unencrypted network, so
     /// what looks like USB may be plain Wi-Fi.
-    static func of(link: ClientLink, openAdb: Bool = false, inputEnabled: Bool, trusted: Bool) -> TypingStatus {
+    static func of(link: ClientLink, openAdb: Bool = false, inputEnabled: Bool, trusted: Bool, proven: Bool) -> TypingStatus {
         guard link != .wifi, !(link == .usb && openAdb) else { return .needsPrivateLink }
         guard inputEnabled else { return .inputOff }
-        return trusted ? .allowed : .needsAccessibility
+        guard trusted else { return .needsAccessibility }
+        return proven ? .allowed : .needsProof
     }
 }
 
@@ -91,13 +97,35 @@ enum SpecialKey: UInt8, CaseIterable {
     }
 }
 
-/// The typing messages after their type byte. Both start with the secret the
-/// Mac sent this connection. The USB port has no other check, and without one
-/// a web page open on the Mac could send keys to it: pages can write to a
-/// local port, but not read what it answers.
+/// The typing messages after their type byte. Text and keys start with the
+/// secret the Mac sent this connection once typing was allowed.
+///
+/// Any program on the Mac or the tablet can reach the USB port, and this app
+/// may type where they may not. So over USB the secret has a price: an HMAC of
+/// a random challenge with the key that pairing gave the tablet.
 enum TypingCodec {
     static let secretLength = 8
     static let maxTextBytes = 4096
+    static let proofLength = 32
+    /// A tablet paired with several Macs cannot tell which one this is, and
+    /// sends a proof for each.
+    static let maxProofs = 8
+
+    static func proof(token: Data, challenge: Data) -> Data {
+        Data(HMAC<SHA256>.authenticationCode(
+            for: Data("typing-over-usb-1".utf8) + challenge, using: SymmetricKey(data: token)
+        ))
+    }
+
+    /// `body`: [count][proof 32 × count]. Nil while incomplete, empty when it
+    /// makes no sense.
+    static func parseProofs(_ body: Data) -> [Data]? {
+        guard let count = body.first.map(Int.init) else { return nil }
+        guard (1...maxProofs).contains(count) else { return [] }
+        guard body.count >= 1 + count * proofLength else { return nil }
+        let bytes = Data(body.dropFirst())
+        return (0..<count).map { Data(bytes.dropFirst($0 * proofLength).prefix(proofLength)) }
+    }
 
     enum Parsed: Equatable {
         case incomplete
