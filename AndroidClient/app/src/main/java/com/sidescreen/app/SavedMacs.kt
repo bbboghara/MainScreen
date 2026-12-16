@@ -88,25 +88,31 @@ object SavedMacs {
     /**
      * The token is the Mac's identity. After "Reset Token" it changes, so the
      * name together with a shared address counts too. An address alone does
-     * not: a router can hand it to another Mac.
+     * not: a router can hand it to another Mac. Nor does a missing name.
      */
     private fun isSameMac(
         a: SavedMac,
         b: SavedMac,
-    ): Boolean = a.tokenB64 == b.tokenB64 || (a.macName == b.macName && a.addresses.any { it in b.addresses })
+    ): Boolean =
+        a.tokenB64 == b.tokenB64 ||
+            (
+                a.macName.isNotBlank() && a.macName != SavedMac.FALLBACK_NAME && a.macName == b.macName &&
+                    a.addresses.any { it in b.addresses }
+            )
 
     /**
      * The address on the local network goes first, because [HostFallback] only
      * tries the others while a VPN is up. A local address the new pairing no
      * longer lists is dropped: another device may have it by now. VPN addresses
-     * stay with a Mac and are kept.
+     * stay with a Mac and are kept. The Mac lists those of every VPN after the
+     * local one, so all but the first count as such, whatever they look like.
      */
     fun mergeAddresses(
         old: List<String>,
         new: List<String>,
     ): List<String> {
         val primary = new.firstOrNull { !isVpnAddress(it) } ?: old.firstOrNull { !isVpnAddress(it) } ?: new.first()
-        val others = (new + old.filter { isVpnAddress(it) }).distinct().filter { it != primary }
+        val others = (new + old.filterIndexed { i, it -> i > 0 || isVpnAddress(it) }).distinct().filter { it != primary }
         return listOf(primary) + others.take(MAX_ALT_HOSTS)
     }
 
