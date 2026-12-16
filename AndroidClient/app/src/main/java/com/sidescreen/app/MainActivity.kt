@@ -1345,7 +1345,9 @@ class MainActivity : AppCompatActivity() {
         mainDiag("Connection dropped (${client.sessionEnd}), next attempt in $wait ms")
         if (wait != null) {
             if (onCable && client.sessionLengthMs < CableSwitch.HELD_MS) {
-                leaveCable()
+                // Back to what the user chose, and no new try for a while.
+                onCable = false
+                cableSwitch.onTrouble(SystemClock.elapsedRealtime())
             } else if (!hasCableToComputer()) {
                 onCable = false
             }
@@ -1454,12 +1456,6 @@ class MainActivity : AppCompatActivity() {
         reconnectNow()
     }
 
-    /** USB did not work out: back to what the user chose, and no new try for a while. */
-    private fun leaveCable() {
-        onCable = false
-        cableSwitch.onTrouble(SystemClock.elapsedRealtime())
-    }
-
     /**
      * Makes [client] the one connection of this screen.
      *
@@ -1497,7 +1493,11 @@ class MainActivity : AppCompatActivity() {
         runOnUiThread {
             if (client !== streamClient || !wantsConnection || isDestroyed) return@runOnUiThread
             if (reconnecting && canRetry) {
-                if (onCable) leaveCable()
+                if (onCable) {
+                    // The Mac app may only be restarting: soon ask over the cable again.
+                    onCable = false
+                    cableSwitch.onNoAnswer(SystemClock.elapsedRealtime())
+                }
                 scheduleReconnect(reconnectPolicy.onAttemptFailed())
             } else {
                 disconnect()
