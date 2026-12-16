@@ -83,7 +83,7 @@ Enable Gaming Boost for optimized settings: 1 Gbps bitrate, ultra-low latency en
 
 ### Customizable
 
-Configure resolution (up to 4K/8K), frame rate (30–120 FPS), bitrate (20–5000 Mbps), and quality presets from the Mac app.
+Configure the resolution (up to 4K/8K), and the frame rate, bitrate and sharpness separately for the USB cable and for wireless. **Auto** follows the speed and delay of the connection.
 
 <div align="center">
   <img src="resources/screenshots/mac_overview.png" alt="Mac app: Overview page" height="400"/>
@@ -181,9 +181,12 @@ First-time setup still needs a screen once to grant Screen Recording permission;
 | Setting | Options | Default |
 |---------|---------|---------|
 | Resolution | 720p to 8K, 30+ presets + custom | 1920x1200 |
-| Frame Rate | 30, 60, 90, 120 FPS | 120 |
-| Bitrate | 20–5000 Mbps | 1000 Mbps |
-| Quality | Ultra Low, Low, Medium, High | Ultra Low |
+| Frame rate, USB | 15–120 FPS | 60 |
+| Frame rate, wireless | 15–120 FPS | 60 |
+| Bitrate, USB | 20–5000 Mbps | 1000 Mbps |
+| Bitrate, wireless | 2–200 Mbps | 20 Mbps, with Auto off |
+| Auto | On/Off, for each | On for wireless |
+| Sharpness | Ultra Low, Low, Medium, High, for each | Ultra Low |
 | HiDPI (Retina) | On/Off | Off |
 | Gaming Boost | On/Off (1 Gbps, 120 Hz) | Off |
 | Touch Input | On/Off | On |
