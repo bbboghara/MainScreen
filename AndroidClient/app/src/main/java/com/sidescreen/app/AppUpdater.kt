@@ -16,7 +16,7 @@ private fun updDiag(msg: String) = DiagLog.log("UP", msg)
 /**
  * Google Play in-app updates, immediate flavour: when Play has a newer build, Play's
  * full-screen update UI takes over, installs it and restarts the app. The check runs
- * from onResume while idle (never over a stream or the demo), so a session is never
+ * from onResume while idle (never over a stream), so a session is never
  * interrupted, but the next idle resume insists again. Backing out of Play's UI closes
  * the app: a Play-installed build must run the current version. Only Play installs get
  * offers — sideloaded APKs and the .debug build just log the failure and carry on.
