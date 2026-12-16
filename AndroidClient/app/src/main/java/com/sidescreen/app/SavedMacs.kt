@@ -17,6 +17,11 @@ data class SavedMac(
     val altHosts: List<String> = emptyList(),
     /** The name the user typed, which wins over [macName] and survives a re-pair. */
     val label: String? = null,
+    /**
+     * It has encrypted before, so a connection that does not is suspect. Pairing again
+     * sets it anew: the QR code of an older Mac app is proof enough that it cannot.
+     */
+    val encrypts: Boolean = false,
     val id: String = UUID.randomUUID().toString(),
 ) {
     val token: ByteArray
@@ -135,6 +140,7 @@ object SavedMacs {
                     .put("port", mac.port)
                     .put("token", mac.tokenB64)
                     .put("alt_hosts", JSONArray(mac.altHosts))
+                    .put("encrypts", mac.encrypts)
                     .apply { mac.label?.let { put("label", it) } },
             )
         }
@@ -167,6 +173,7 @@ object SavedMacs {
             tokenB64 = token,
             altHosts = hosts,
             label = json.optString("label").ifBlank { null },
+            encrypts = json.optBoolean("encrypts"),
             id = json.optString("id").ifBlank { UUID.randomUUID().toString() },
         )
     }

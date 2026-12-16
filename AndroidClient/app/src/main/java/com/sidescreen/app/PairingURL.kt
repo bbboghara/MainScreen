@@ -12,6 +12,8 @@ object PairingURL {
         val macName: String,
         /** Other addresses of the same Mac (its VPN address, for one), tried next to [host]. */
         val altHosts: List<String> = emptyList(),
+        /** The Mac says that it encrypts. */
+        val encrypts: Boolean = false,
     )
 
     private const val MAX_ALT_HOSTS = 4
@@ -52,6 +54,7 @@ object PairingURL {
             }
         if (token.size != 32) return null
         val name = uri.getQueryParameter("name").orEmpty().trim()
-        return Parsed(host, port, token, name, parseAltHosts(uri.getQueryParameter("alt"), host))
+        val altHosts = parseAltHosts(uri.getQueryParameter("alt"), host)
+        return Parsed(host, port, token, name, altHosts, uri.getQueryParameter("enc") == "1")
     }
 }
