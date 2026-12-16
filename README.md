@@ -6,7 +6,7 @@
 
 <h1>Main Screen</h1>
 
-<p><em>Use your Android tablet as the main screen of a Mac mini, over USB-C or Wi-Fi</em></p>
+<p><em>Use your Android tablet as the primary or secondary display of a Mac, over USB-C or Wi-Fi</em></p>
 
 <p>An independent app based on <a href="https://github.com/tranvuongquocdat/SideScreen">Side Screen</a> by Tran Vuong Quoc Dat, changed since December 2026 and released under GPL-3.0. The original developer does not make or support Main Screen.</p>
 
@@ -28,7 +28,7 @@
 
 ## About
 
-Main Screen makes an Android tablet the screen of a Mac, over a USB-C cable or over the network. It is meant for a Mac without a monitor, such as a Mac mini, that you want to see and control from the tablet.
+Main Screen makes an Android tablet the primary or secondary display of a Mac, over a USB-C cable or over the network. It can be the only screen of a Mac without a monitor, such as a Mac mini, or an extra one beside your monitor.
 
 What it adds to Side Screen:
 
