@@ -112,7 +112,8 @@ object SavedMacs {
         new: List<String>,
     ): List<String> {
         val primary = new.firstOrNull { !isVpnAddress(it) } ?: old.firstOrNull { !isVpnAddress(it) } ?: new.first()
-        val others = (new + old.filterIndexed { i, it -> i > 0 || isVpnAddress(it) }).distinct().filter { it != primary }
+        val kept = old.filterIndexed { i, host -> i > 0 || isVpnAddress(host) }
+        val others = (new + kept).distinct().filter { it != primary }
         return listOf(primary) + others.take(MAX_ALT_HOSTS)
     }
 
