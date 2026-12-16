@@ -1,0 +1,54 @@
+# Only on the fork's test-build branch, never part of a pull request upstream.
+name: Test build
+
+on:
+  push:
+    branches: [test-build]
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: gradle
+
+      # The same key every time, so an update installs over the last test build.
+      - name: Test signing key
+        env:
+          KEY: ${{ secrets.TEST_KEYSTORE_B64 }}
+        run: |
+          mkdir -p ~/.android
+          printf '%s' "$KEY" | base64 -d > ~/.android/debug.keystore
+
+      - name: Name the test app
+        run: |
+          sed -i 's/android:label="Side Screen"/android:label="SideScreen Dev"/' AndroidClient/app/src/main/AndroidManifest.xml
+          grep -q 'SideScreen Dev' AndroidClient/app/src/main/AndroidManifest.xml
+
+      - name: Test and build
+        working-directory: AndroidClient
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest assembleDebug
+
+      - name: Lint
+        if: always()
+        working-directory: AndroidClient
+        run: |
+          curl -sSLO https://github.com/pinterest/ktlint/releases/download/1.1.1/ktlint
+          chmod a+x ktlint
+          ./ktlint "app/src/**/*.kt"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: AndroidClient/app/build/outputs/apk/debug/*.apk
+          retention-days: 14
