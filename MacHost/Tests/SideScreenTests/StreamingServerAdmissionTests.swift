@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Network
 import os
@@ -115,6 +116,58 @@ final class StreamingServerAdmissionTests: XCTestCase {
         tablet.send(Data([27, 2]) + Data(count: 32) + TypingCodec.proof(token: token, challenge: challenge))
         let secret = try await status(tablet, .allowed)
         XCTAssertNotEqual(secret, challenge)
+    }
+
+    /// Greets the server the encrypted way and waits for its answer.
+    private func greet(_ client: Client, _ magic: [UInt8], token: Data) async throws -> SecureChannel {
+        let key = P256.KeyAgreement.PrivateKey()
+        let hello = Data(magic) + key.publicKey.compressedRepresentation
+        client.send(hello)
+        try await eventually("the Mac's answer") { client.received.count >= 102 }
+        let answer = Data(client.received.prefix(102))
+        let point = Data(answer[5..<70])
+        let keys = try SecureHandshake.deriveKeys(
+            own: key, peer: .init(x963Representation: point), token: token, transcript: hello + point)
+        XCTAssertEqual(answer.prefix(5), Data(SecureHandshake.replyMagic) + [0])
+        XCTAssertEqual(keys.confirmation == answer.suffix(32), token == self.token || token == SecureHandshake.noToken)
+        return SecureChannel(sendKey: keys.fromTablet, receiveKey: keys.fromMac)
+    }
+
+    func testAnEncryptedTabletStreamsAndMayType() async throws {
+        let (server, port) = try await makeServer()
+        defer { server.stop() }
+        server.accessibilityGranted = { true }
+        let tablet = Client(host: try lanHost(), port: port)
+        let channel = try await greet(tablet, SecureHandshake.connectMagic, token: token)
+        tablet.send(try channel.seal(Data([3]) + Data("Tab".utf8) + Data([8, 28])))
+        // Display config 13, typing status 10, each in a record of its own.
+        try await eventually("config and status") { tablet.received.count >= 102 + 33 + 30 }
+        let opened = try channel.open(Data(tablet.received.dropFirst(102)))
+        XCTAssertEqual(opened.first, 1)
+        XCTAssertNotNil(opened.range(of: Data([29, TypingStatus.allowed.rawValue])))
+    }
+
+    func testWithoutThePairingKeyNothingGetsThrough() async throws {
+        let (server, port) = try await makeServer()
+        defer { server.stop() }
+        let stranger = Client(host: try lanHost(), port: port)
+        let channel = try await greet(stranger, SecureHandshake.connectMagic, token: Data(repeating: 9, count: 32))
+        stranger.send(try channel.seal(Data([3]) + Data("Tab".utf8) + Data([8])))
+        try await eventually("thrown out") { stranger.isClosed }
+        XCTAssertEqual(stranger.received.count, 102)
+    }
+
+    func testTheCodeAndTheKeyItBuysAreEncrypted() async throws {
+        let (server, port) = try await makeServer()
+        defer { server.stop() }
+        server.expectedPairingCode = "12345678"
+        let tablet = Client(host: try lanHost(), port: port)
+        let channel = try await greet(tablet, SecureHandshake.pairMagic, token: SecureHandshake.noToken)
+        tablet.send(try channel.seal(Data("12345678".utf8) + Data([3]) + Data("Tab".utf8)))
+        try await eventually("closed") { tablet.isClosed }
+        XCTAssertNil(tablet.received.range(of: token))
+        let opened = try channel.open(Data(tablet.received.dropFirst(102)))
+        XCTAssertEqual(opened.prefix(37), Data(HandshakeCodec.pairingResponseMagic) + [0] + token)
     }
 
     func testReportsHowTheTabletIsConnected() async throws {

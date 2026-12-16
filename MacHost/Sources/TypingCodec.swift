@@ -4,7 +4,7 @@ import Foundation
 /// Whether the tablet may type on this Mac right now; the raw value is sent.
 enum TypingStatus: UInt8 {
     case allowed = 0
-    /// Plain Wi-Fi: the stream is not encrypted, so typing would be readable.
+    /// Plain Wi-Fi with an app that does not encrypt: typing would be readable.
     case needsPrivateLink = 1
     /// Touch input is switched off on the Mac.
     case inputOff = 2
@@ -17,8 +17,11 @@ enum TypingStatus: UInt8 {
 
     /// `openAdb`: a tablet is attached to adb over an unencrypted network, so
     /// what looks like USB may be plain Wi-Fi.
-    static func of(link: ClientLink, openAdb: Bool = false, inputEnabled: Bool, trusted: Bool, proven: Bool) -> TypingStatus {
-        guard link != .wifi, !(link == .usb && openAdb) else { return .needsPrivateLink }
+    static func of(
+        link: ClientLink, encrypted: Bool = false, openAdb: Bool = false,
+        inputEnabled: Bool, trusted: Bool, proven: Bool
+    ) -> TypingStatus {
+        guard link != .wifi || encrypted, !(link == .usb && openAdb) else { return .needsPrivateLink }
         guard inputEnabled else { return .inputOff }
         guard trusted else { return .needsAccessibility }
         return proven ? .allowed : .needsProof

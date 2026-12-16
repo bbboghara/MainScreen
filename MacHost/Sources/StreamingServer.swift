@@ -311,8 +311,16 @@ class StreamingServer {
     private var waitingForSyncFrame = false
     private var clientSupportsFrameMetadata = false
     private var clientIsAvcOnly = false
-    /// Decided when the client is admitted; typing depends on it.
+    /// Decided when the client is admitted; typing depends on them.
     private var admittedLink: ClientLink = .wifi
+    private var admittedEncrypted = false
+    /// How each network connection that got through its handshake talks. One
+    /// that is missing here is sent nothing, so that no mistake can make an
+    /// encrypted one fall back to plain. Locked while sending too: records must
+    /// leave in the order they were sealed.
+    private enum Wire { case plain, encrypted(SecureChannel) }
+    private let wireLock = NSLock()
+    private var wires: [ObjectIdentifier: Wire] = [:]
     /// Only the admitted client was told it, see TypingCodec.
     private var typingSecret = Data()
     private var typingChallenge = Data()
@@ -459,6 +467,7 @@ class StreamingServer {
             case .cancelled:
                 debugLog("Connection cancelled")
                 self?.connectionEnded(newConnection)
+                self?.setWire(nil, for: newConnection)
             default:
                 break
             }
@@ -512,9 +521,7 @@ class StreamingServer {
             debugLog("New client admitted — replacing the current one")
             connectionEnded(oldConnection)
             // Without this the old tablet would reconnect and take the place back.
-            oldConnection.send(content: Data([WireMessage.replaced]), completion: .contentProcessed { _ in
-                oldConnection.cancel()
-            })
+            transmit(Data([WireMessage.replaced]), on: oldConnection) { _ in oldConnection.cancel() }
             // A link that died cannot take the message.
             networkQueue.asyncAfter(deadline: .now() + 1) { oldConnection.cancel() }
         }
@@ -523,6 +530,7 @@ class StreamingServer {
         clientSupportsFrameMetadata = false
         clientIsAvcOnly = false
         admittedLink = Self.link(of: conn)
+        admittedEncrypted = channel(for: conn) != nil
         typingSecret = Self.randomBytes(TypingCodec.secretLength)
         typingChallenge = Self.randomBytes(TypingCodec.secretLength)
         typingProven = admittedLink != .usb
@@ -651,7 +659,7 @@ class StreamingServer {
             // display config so the client knows the codec before it sizes
             // and configures its decoder.
             let msg = Data([WireMessage.codecSelected, codec.wireId])
-            conn.send(content: msg, completion: .contentProcessed { _ in })
+            transmit(msg, on: conn)
             debugLog("Sent codecSelected: H.264")
         }
         // Synchronous, before sendDisplaySize(): the handler switches the
@@ -685,6 +693,14 @@ class StreamingServer {
                 self.runPairingExchange(connection: conn, prefix: prefix)
                 return
             }
+            if Array(prefixBytes[0..<4]) == SecureHandshake.connectMagic {
+                self.runSecureHandshake(connection: conn, hello: prefix)
+                return
+            }
+            if Array(prefixBytes[0..<4]) == SecureHandshake.pairMagic {
+                self.runSecurePairing(connection: conn, hello: prefix)
+                return
+            }
             guard Array(prefixBytes[0..<4]) == HandshakeCodec.requestMagic else {
                 self.sendAuthResponse(conn, status: .invalidMagic, thenClose: true)
                 return
@@ -695,8 +711,9 @@ class StreamingServer {
                 do {
                     let parsed = try HandshakeCodec.parseRequest(full)
                     if let expected = self.expectedAuthToken, WirelessAuth.validate(parsed.token, expected: expected) {
-                        debugLog("Wireless auth OK — device: \(parsed.deviceName)")
+                        debugLog("Wireless auth OK, not encrypted — device: \(parsed.deviceName)")
                         self.sendAuthResponse(conn, status: .ok, thenClose: false)
+                        self.setWire(.plain, for: conn)
                         self.admit(conn, deviceName: parsed.deviceName)
                     } else {
                         debugLog("Wireless auth rejected: token mismatch")
@@ -710,6 +727,110 @@ class StreamingServer {
                     self.sendAuthResponse(conn, status: .invalidMagic, thenClose: true)
                 }
             }
+        }
+    }
+
+    private func channel(for conn: NWConnection) -> SecureChannel? {
+        guard case .encrypted(let channel)? = wireLock.withLock({ wires[ObjectIdentifier(conn)] }) else { return nil }
+        return channel
+    }
+
+    private func setWire(_ wire: Wire?, for conn: NWConnection) {
+        wireLock.withLock { wires[ObjectIdentifier(conn)] = wire }
+    }
+
+    /// Everything for an admitted client goes out here, encrypted if its
+    /// connection is.
+    private func transmit(_ data: Data, on conn: NWConnection, completion: @escaping (NWError?) -> Void = { _ in }) {
+        wireLock.withLock {
+            do {
+                let bytes: Data
+                switch wires[ObjectIdentifier(conn)] {
+                case .encrypted(let channel): bytes = try channel.seal(data)
+                case .plain: bytes = data
+                case nil:
+                    guard conn.endpoint.isLoopback else { return }
+                    bytes = data
+                }
+                conn.send(content: bytes, completion: .contentProcessed(completion))
+            } catch {
+                debugLog("Encrypting failed — disconnecting: \(error)")
+                conn.cancel()
+            }
+        }
+    }
+
+    /// The encrypted counterpart of the SSWA handshake, see SecureHandshake.
+    /// The tablet is let in once its name decrypts, which takes the pairing key.
+    private func runSecureHandshake(connection conn: NWConnection, hello: Data) {
+        guard let token = expectedAuthToken,
+              let (reply, channel) = try? SecureHandshake.answer(hello: hello, token: token) else {
+            sendAuthResponse(conn, status: .invalidToken, thenClose: true)
+            return
+        }
+        conn.send(content: reply, completion: .contentProcessed { _ in })
+        receiveSecureHeader(on: conn, channel: channel, prefixLength: 0) { [weak self] _, name, rest in
+            guard let self = self else { return }
+            // It may have been reset since.
+            guard self.expectedAuthToken == token, self.isPending(conn) else {
+                conn.cancel()
+                return
+            }
+            debugLog("Wireless auth OK, encrypted — device: \(name)")
+            self.setWire(.encrypted(channel), for: conn)
+            self.admit(conn, deviceName: name, initialInput: rest)
+        }
+    }
+
+    /// The encrypted counterpart of the SSPC code pairing.
+    private func runSecurePairing(connection conn: NWConnection, hello: Data) {
+        guard let (reply, channel) = try? SecureHandshake.answer(hello: hello, token: SecureHandshake.noToken) else {
+            sendAuthResponse(conn, status: .invalidToken, thenClose: true)
+            return
+        }
+        conn.send(content: reply, completion: .contentProcessed { _ in })
+        receiveSecureHeader(on: conn, channel: channel, prefixLength: PairingCode.length) { [weak self] code, name, _ in
+            guard let self = self else { return }
+            self.setWire(.encrypted(channel), for: conn)
+            self.redeemPairingCode(String(bytes: code, encoding: .utf8) ?? "", deviceName: name, on: conn)
+        }
+    }
+
+    /// Reads [prefix][name_len 1][name N] from the first records. Anything that
+    /// does not decrypt or make sense ends the connection.
+    private func receiveSecureHeader(
+        on conn: NWConnection, channel: SecureChannel, prefixLength: Int, soFar: Data = Data(),
+        completion: @escaping (_ prefix: Data, _ name: String, _ rest: Data) -> Void
+    ) {
+        conn.receive(minimumIncompleteLength: 1, maximumLength: 4096) { [weak self] data, _, _, error in
+            guard let self = self, error == nil, let data = data, !data.isEmpty,
+                  let opened = try? channel.open(data) else {
+                debugLog("Encrypted handshake not completed — wrong pairing key or damaged data")
+                conn.cancel()
+                return
+            }
+            let bytes = soFar + opened
+            guard bytes.count > prefixLength else {
+                self.receiveSecureHeader(on: conn, channel: channel, prefixLength: prefixLength, soFar: bytes,
+                                         completion: completion)
+                return
+            }
+            let nameLength = Int(bytes[prefixLength])
+            let end = prefixLength + 1 + nameLength
+            guard (1...64).contains(nameLength) else {
+                conn.cancel()
+                return
+            }
+            guard bytes.count >= end else {
+                self.receiveSecureHeader(on: conn, channel: channel, prefixLength: prefixLength, soFar: bytes,
+                                         completion: completion)
+                return
+            }
+            guard let name = String(bytes: bytes[(prefixLength + 1)..<end], encoding: .utf8) else {
+                conn.cancel()
+                return
+            }
+            completion(Data(bytes.prefix(prefixLength)), name, Data(bytes.dropFirst(end)))
         }
     }
 
@@ -745,31 +866,36 @@ class StreamingServer {
     /// one-time code, answers with the real 32-byte token + Mac name and closes;
     /// the client then reconnects through the normal SSWA handshake.
     private func runPairingExchange(connection conn: NWConnection, prefix: Data) {
+        setWire(.plain, for: conn)
         receiveNameSuffix(on: conn, prefix: prefix, onInvalid: { [weak self] in
             self?.sendPairingResponse(conn, status: .invalidCode)
         }) { [weak self] full in
             guard let self = self else { return }
             do {
                 let parsed = try HandshakeCodec.parsePairingRequest(full)
-                switch self.consumePairingCode(candidate: parsed.code) {
-                case .issued(let token):
-                    debugLog("Pairing code accepted — issuing token to \(parsed.deviceName)")
-                    self.sendPairingResponse(conn, status: .ok, token: token)
-                    self.onPairingSuccess?(parsed.deviceName)
-                case .rejected:
-                    debugLog("Pairing code rejected")
-                    self.sendPairingResponse(conn, status: .invalidCode)
-                case .exhausted:
-                    debugLog("Pairing code rejected — attempt budget exhausted, invalidating code")
-                    self.sendPairingResponse(conn, status: .invalidCode)
-                    self.onPairingCodeExhausted?()
-                }
+                self.redeemPairingCode(parsed.code, deviceName: parsed.deviceName, on: conn)
             } catch {
                 // Malformed requests carry no code guess, so they don't touch
                 // the attempt budget.
                 debugLog("Malformed pairing request: \(error)")
                 self.sendPairingResponse(conn, status: .invalidCode)
             }
+        }
+    }
+
+    private func redeemPairingCode(_ code: String, deviceName: String, on conn: NWConnection) {
+        switch consumePairingCode(candidate: code) {
+        case .issued(let token):
+            debugLog("Pairing code accepted — issuing token to \(deviceName)")
+            sendPairingResponse(conn, status: .ok, token: token)
+            onPairingSuccess?(deviceName)
+        case .rejected:
+            debugLog("Pairing code rejected")
+            sendPairingResponse(conn, status: .invalidCode)
+        case .exhausted:
+            debugLog("Pairing code rejected — attempt budget exhausted, invalidating code")
+            sendPairingResponse(conn, status: .invalidCode)
+            onPairingCodeExhausted?()
         }
     }
 
@@ -805,11 +931,11 @@ class StreamingServer {
 
     private func sendPairingResponse(_ conn: NWConnection, status: PairingStatus, token: Data? = nil) {
         let bytes = HandshakeCodec.encodePairingResponse(status: status, token: token, macName: pairingMacName)
-        conn.send(content: bytes, completion: .contentProcessed { _ in
+        transmit(bytes, on: conn) { _ in
             // Pairing connections never stream: close after the reply either
             // way. On success the client reconnects with the issued token.
             conn.cancel()
-        })
+        }
     }
 
     private func sendAuthResponse(_ conn: NWConnection, status: HandshakeStatus, thenClose: Bool) {
@@ -857,7 +983,7 @@ class StreamingServer {
     func sendDisplaySize() {
         guard let connection = connection else { return }
 
-        connection.send(content: displayConfigMessage(), completion: .contentProcessed { _ in })
+        transmit(displayConfigMessage(), on: connection)
         debugLog("Sent display config: \(displayWidth)x\(displayHeight) @ \(rotation)°, h=\(flipHorizontal), v=\(flipVertical)")
         sendDesktopGeometry()
     }
@@ -871,7 +997,7 @@ class StreamingServer {
         data.append(WireMessage.desktopGeometry)
         data.append(contentsOf: withUnsafeBytes(of: Int32(desktopWidth).bigEndian) { Data($0) })
         data.append(contentsOf: withUnsafeBytes(of: Int32(desktopHeight).bigEndian) { Data($0) })
-        connection.send(content: data, completion: .contentProcessed { _ in })
+        transmit(data, on: connection)
         debugLog("Sent desktop geometry: \(desktopWidth)x\(desktopHeight)")
     }
 
@@ -890,7 +1016,7 @@ class StreamingServer {
     private func touchReceiveLoop(on connection: NWConnection) {
         guard self.connection === connection, isReceiving, !isStopped else { return }
 
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 256) { [weak self] data, _, isComplete, error in
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { [weak self] data, _, isComplete, error in
             guard let self = self, self.connection === connection, self.isReceiving, !self.isStopped else { return }
 
             if error != nil || isComplete {
@@ -903,7 +1029,15 @@ class StreamingServer {
             }
 
             if let data = data, !data.isEmpty {
-                self.inputBuffer.append(data)
+                do {
+                    self.inputBuffer.append(try self.channel(for: connection)?.open(data) ?? data)
+                } catch {
+                    debugLog("Damaged or forged data — disconnecting")
+                    self.isReceiving = false
+                    self.inputBuffer.removeAll(keepingCapacity: true)
+                    connection.cancel()
+                    return
+                }
                 self.processInputBuffer(connection: connection)
             }
 
@@ -950,7 +1084,7 @@ class StreamingServer {
                 var pong = Data(capacity: 9)
                 pong.append(WireMessage.pong) // Type: Pong
                 pong.append(clientTimestamp)
-                connection.send(content: pong, completion: .contentProcessed { _ in })
+                transmit(pong, on: connection)
 
             case WireMessage.keyframeRequest:
                 // Keyframe request from Android decoder. The client sends a
@@ -1147,7 +1281,7 @@ class StreamingServer {
     }
 
     private var typingStatus: TypingStatus {
-        .of(link: admittedLink, openAdb: openAdbAttached, inputEnabled: touchEnabled,
+        .of(link: admittedLink, encrypted: admittedEncrypted, openAdb: openAdbAttached, inputEnabled: touchEnabled,
             trusted: accessibilityGranted(), proven: typingProven)
     }
 
@@ -1169,10 +1303,7 @@ class StreamingServer {
         default: extra = Data(count: TypingCodec.secretLength)
         }
         debugLog("Typing from the tablet: \(status)")
-        conn.send(
-            content: Data([WireMessage.typingStatus, status.rawValue]) + extra,
-            completion: .contentProcessed { _ in }
-        )
+        transmit(Data([WireMessage.typingStatus, status.rawValue]) + extra, on: conn)
     }
 
     /// Finish a startup that onPrepareForClient held. Safe to call from any
@@ -1234,11 +1365,11 @@ class StreamingServer {
 
             let packet = self.makeFramePacket(data, timestamp: timestamp, isKeyframe: isKeyframe)
 
-            connection.send(content: packet, completion: .contentProcessed { error in
+            self.transmit(packet, on: connection) { error in
                 if error != nil {
                     self.droppedFrames += 1
                 }
-            })
+            }
 
             // Track frame age at send time for pipeline profiling
             let sendAge = DispatchTime.now().uptimeNanoseconds - timestamp

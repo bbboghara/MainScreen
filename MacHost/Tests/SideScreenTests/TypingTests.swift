@@ -54,6 +54,16 @@ final class TypingTests: XCTestCase {
         XCTAssertEqual(TypingStatus.of(link: .usb, inputEnabled: true, trusted: false, proven: true), .needsAccessibility)
     }
 
+    func testWiFiIsFineOnceEncrypted() {
+        func status(_ link: ClientLink, encrypted: Bool, openAdb: Bool = false) -> TypingStatus {
+            .of(link: link, encrypted: encrypted, openAdb: openAdb, inputEnabled: true, trusted: true, proven: true)
+        }
+        XCTAssertEqual(status(.wifi, encrypted: true), .allowed)
+        XCTAssertEqual(status(.wifi, encrypted: true, openAdb: true), .allowed)
+        XCTAssertEqual(status(.wifi, encrypted: false), .needsPrivateLink)
+        XCTAssertEqual(status(.usb, encrypted: false, openAdb: true), .needsPrivateLink)
+    }
+
     func testUSBHasToProvePairing() {
         XCTAssertEqual(TypingStatus.of(link: .usb, inputEnabled: true, trusted: true, proven: false), .needsProof)
         // The same value is in the tablet app's tests.
