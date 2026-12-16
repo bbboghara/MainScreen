@@ -20,7 +20,8 @@ struct StreamQuality: Codable, Equatable {
 struct LinkSample: Equatable {
     /// Round trip in ms, including everything that waits in front of it.
     var delay: Double
-    /// The shortest round trip of the last minute: the link with nothing waiting.
+    /// The shortest round trip of the last minute, or since the network changed:
+    /// the link with nothing waiting.
     var base: Double
     /// Zero also when nothing came back in that second.
     var deliveredMbps: Double
@@ -44,6 +45,9 @@ final class LinkMeter {
     private var bytes = 0
     private var waiting: [Probe] = []
     private var answers: [Answer] = []
+    private var lastBehind = -Double.infinity
+    private var pause: (clear: Double, end: Double)?
+    private var pauseRead = true
 
     /// Another tablet, or none.
     func reset() {
@@ -52,6 +56,9 @@ final class LinkMeter {
             bytes = 0
             waiting = []
             answers = []
+            lastBehind = -.infinity
+            pause = nil
+            pauseRead = true
         }
     }
 
@@ -80,9 +87,35 @@ final class LinkMeter {
         }
     }
 
+    /// On another network every answer takes longer, and by about the same. Video
+    /// that waits does not look like that: it piles up, or it clears once less is
+    /// sent. What came before then says nothing about this link.
+    private func forgetOldNetwork(at now: Double) {
+        if let pause, !pauseRead {
+            guard now >= pause.end else { return }
+            pauseRead = true
+            if answers.contains(where: { $0.time > pause.clear }) { answers.removeAll { $0.time <= pause.clear } }
+            return
+        }
+        let best = (0..<4).map { second in
+            answers.filter { $0.time > now - Double(second + 1) && $0.time <= now - Double(second) }.map(\.delay).min()
+        }.compactMap { $0 }
+        guard best.count == 4, let low = best.min(), let high = best.max(), let base = answers.map(\.delay).min(),
+              low > base + 30 else { return }
+        if lastBehind <= now - 4 {
+            if high - low < max(25, low / 5) { answers.removeAll { $0.time <= now - 4 } }
+        } else if now > (pause?.end ?? -.infinity) + 30, low < 1000 {
+            // With frames held back all the time, only a moment with nothing sent
+            // shows the delay of the link itself.
+            pauseRead = false
+            pause = (clear: now + low / 1000, end: now + min(2, low / 1000 * 2 + 0.3))
+        }
+    }
+
     /// Nil until there is something to go by, and always for a tablet that does not answer.
     func sample(at now: Double) -> LinkSample? {
         lock.withLock {
+            forgetOldNetwork(at: now)
             guard let base = answers.map(\.delay).min() else { return nil }
             let recent = answers.filter { $0.time > now - Self.window }
             let late = waiting.first.map { (now - $0.sent) * 1000 } ?? 0
@@ -102,9 +135,12 @@ final class LinkMeter {
     /// So much is on its way that another frame would only arrive late.
     func isBehind(at now: Double) -> Bool {
         lock.withLock {
+            if let pause, now < pause.end { return true }
             guard let first = waiting.first else { return false }
             let base = answers.map(\.delay).min() ?? 700
-            return (now - first.sent) * 1000 > base + 300
+            guard (now - first.sent) * 1000 > base + 300 else { return false }
+            lastBehind = now
+            return true
         }
     }
 }
@@ -126,6 +162,9 @@ struct AutoQuality {
     private var quiet = 0
     private var settling = 0
     private var busiest = 0.0
+    private var lastBase: Double?
+    /// The bitrate before it went down.
+    private var beforeDrop: Double?
 
     init(cable: Bool, fullFrameRate: Int) {
         start = cable ? 200 : 20
@@ -140,6 +179,13 @@ struct AutoQuality {
         let before = (mbps, frameRate)
         sinceCongestion += 1
         // Forgotten after a minute, or once more than that has gone well.
+        if let last = lastBase, sample.base > last + 30, let dropped = beforeDrop {
+            // Another network, not a slow one: no reason to start from the bottom.
+            mbps = max(mbps, min(start, dropped) / 2)
+            ceiling = nil
+            beforeDrop = nil
+        }
+        lastBase = sample.base
         if sinceCongestion > 60 || (quiet >= 3 && mbps > ceiling ?? mbps) { ceiling = nil }
 
         if sample.delay - sample.base > max(60, sample.base / 2) {
@@ -151,6 +197,7 @@ struct AutoQuality {
             let isFull = sample.waitingMegabits > max(0.5, carried / 4)
             let least = mbps / (isFull ? 8 : 2)
             ceiling = max(carried, least)
+            if beforeDrop == nil { beforeDrop = mbps }
             sinceCongestion = 0
             mbps = max(Self.minimum, least, carried * 0.8)
             settling = 2
@@ -167,6 +214,7 @@ struct AutoQuality {
                 mbps = min(maximum, mbps * (nearCeiling ? 1.25 : 1.5))
                 quiet = 0
                 busiest = 0
+                beforeDrop = nil
             }
         }
         if mbps < 6 { frameRate = min(fullFrameRate, 30) } else if mbps >= 8 { frameRate = fullFrameRate }
