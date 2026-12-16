@@ -1,3 +1,4 @@
+import ApplicationServices
 import Foundation
 import Network
 import os
@@ -44,6 +45,17 @@ private enum WireMessage {
     /// The last thing sent before the connection closes, so an app that does
     /// not know it disconnects as it would have anyway.
     static let replaced: UInt8 = 19
+    // 28–31: typing. Control characters on purpose: they do not occur in the
+    // text of an HTTP request that reaches this port by mistake.
+    /// Client→server, payload-free: "may I type?" Asked on connecting and
+    /// each time the keyboard opens. Macs that predate it skip the byte.
+    static let typingRequest: UInt8 = 28
+    /// Server→client, 1-byte TypingStatus + the connection's 8-byte secret.
+    /// Sent ONLY to clients that sent typingRequest.
+    static let typingStatus: UInt8 = 29
+    /// Client→server, TypingCodec: text, and a key with its modifiers.
+    static let typedText: UInt8 = 30
+    static let typedKey: UInt8 = 31
 }
 
 private extension String {
@@ -207,6 +219,9 @@ class StreamingServer {
     var onCodecNegotiated: ((StreamCodec) -> Void)?
     // Touch callback: (x1, y1, action, pointerCount, x2, y2)
     var onTouchEvent: ((Float, Float, Int, Int, Float, Float) -> Void)?
+    /// On the main queue, and only while typing is allowed.
+    var onTyping: ((TypingInput) -> Void)?
+    var accessibilityGranted: () -> Bool = { AXIsProcessTrusted() }
     var onStats: ((Double, Double) -> Void)?
     var onKeyframeRequested: ((Bool) -> Void)?
     /// The listener broke, during start() or later: no tablet can connect.
@@ -291,6 +306,10 @@ class StreamingServer {
     private var waitingForSyncFrame = false
     private var clientSupportsFrameMetadata = false
     private var clientIsAvcOnly = false
+    /// Decided when the client is admitted; typing depends on it.
+    private var admittedLink: ClientLink = .wifi
+    /// Only the admitted client was told it, see TypingCodec.
+    private var typingSecret = Data()
     /// Max decode size reported by the connected client (issue #41).
     private(set) var clientDecodeLimits: (width: Int, height: Int)?
     /// Sustainable decode size per frame rate (type 14), keyed by fps.
@@ -491,6 +510,8 @@ class StreamingServer {
         connectionReady = false
         clientSupportsFrameMetadata = false
         clientIsAvcOnly = false
+        admittedLink = Self.link(of: conn)
+        typingSecret = Data((0..<TypingCodec.secretLength).map { _ in UInt8.random(in: .min ... .max) })
         clientDecodeLimits = nil
         clientDecodeLimitTable = nil
         clientSupportsDesktopGeometry = false
@@ -1058,11 +1079,52 @@ class StreamingServer {
                     }
                 }
 
+            case WireMessage.typingRequest:
+                consumeInputBytes(1)
+                sendTypingStatus(to: connection)
+
+            case WireMessage.typedText, WireMessage.typedKey:
+                let body = Data(inputBuffer.dropFirst())
+                let parsed = msgType == WireMessage.typedText
+                    ? TypingCodec.parseText(body, secret: typingSecret)
+                    : TypingCodec.parseKey(body, secret: typingSecret)
+                switch parsed {
+                case .incomplete:
+                    return
+                case .malformed:
+                    consumeInputBytes(1)
+                case .message(let length, let input):
+                    consumeInputBytes(1 + length)
+                    guard let input = input else {
+                        debugLog("Typing message refused")
+                        continue
+                    }
+                    guard typingStatus == .allowed else {
+                        // It changed since the tablet asked: tell it why.
+                        sendTypingStatus(to: connection)
+                        continue
+                    }
+                    DispatchQueue.main.async { [weak self] in self?.onTyping?(input) }
+                }
+
             default:
                 debugLog("Unknown client input type: \(msgType)")
                 consumeInputBytes(1)
             }
         }
+    }
+
+    private var typingStatus: TypingStatus {
+        .of(link: admittedLink, inputEnabled: touchEnabled, trusted: accessibilityGranted())
+    }
+
+    private func sendTypingStatus(to conn: NWConnection) {
+        let status = typingStatus
+        debugLog("Typing from the tablet: \(status)")
+        conn.send(
+            content: Data([WireMessage.typingStatus, status.rawValue]) + typingSecret,
+            completion: .contentProcessed { _ in }
+        )
     }
 
     /// Finish a startup that onPrepareForClient held. Safe to call from any

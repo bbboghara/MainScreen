@@ -1180,7 +1180,7 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Enable Touch Input")
                             .font(.system(size: 12, weight: .medium))
-                        Text("Control Mac from tablet touch")
+                        Text("Control the Mac from the tablet: touch, and typing over USB or a VPN")
                             .font(.system(size: 10))
                             .foregroundColor(.secondary)
                     }
@@ -1190,7 +1190,7 @@ struct SettingsView: View {
                 }
 
                 if !settings.touchEnabled {
-                    Text("Touch input is disabled — tablet is display-only")
+                    Text("Touch and typing are disabled — tablet is display-only")
                         .font(.system(size: 10))
                         .foregroundColor(.orange)
                 }
