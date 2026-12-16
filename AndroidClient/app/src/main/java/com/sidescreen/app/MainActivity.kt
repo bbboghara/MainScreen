@@ -10,6 +10,7 @@ import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.graphics.drawable.ColorDrawable
+import android.media.AudioManager
 import android.media.MediaFormat
 import android.os.Build
 import android.os.Bundle
@@ -121,6 +122,8 @@ class MainActivity : AppCompatActivity() {
 
         DiagLog.init(applicationContext)
         prefs = PreferencesManager(this)
+        // The volume keys are for the Mac's sound, also while it is silent.
+        volumeControlStream = AudioManager.STREAM_MUSIC
 
         // Allow rotation based on device sensor when not connected
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
@@ -787,23 +790,34 @@ class MainActivity : AppCompatActivity() {
     private fun updateSettingsButtonOpacity(opacity: Float) {
         binding.settingsButton.alpha = opacity
         binding.keyboardButton.alpha = opacity
+        binding.soundButton.alpha = opacity
     }
 
     private fun setupTyping() {
         typing =
             TypingController(window, binding, { streamClient }) {
-                updateKeyboardButton()
+                updateSideButtons()
                 // Showing the keyboard can bring the system bars back.
                 if (isConnected && !typing.isOpen) enableFullscreenMode()
             }
         binding.keyboardButton.setOnClickListener { typing.toggle() }
+        binding.soundButton.setOnClickListener {
+            streamClient?.let { client -> client.chooseSoundOutput(onTablet = client.soundOnTablet != true) }
+        }
     }
 
     /** Next to the settings icon, and hidden with it. */
-    private fun updateKeyboardButton() {
-        val show = isConnected && typing.isSupported && !typing.isOpen
-        binding.keyboardButton.visibility =
-            if (show && binding.settingsButton.visibility == View.VISIBLE) View.VISIBLE else View.GONE
+    private fun updateSideButtons() {
+        val show = isConnected && !typing.isOpen && binding.settingsButton.visibility == View.VISIBLE
+        binding.keyboardButton.visibility = if (show && typing.isSupported) View.VISIBLE else View.GONE
+
+        val soundOnTablet = streamClient?.soundOnTablet
+        binding.soundButton.visibility = if (show && soundOnTablet != null) View.VISIBLE else View.GONE
+        binding.soundIcon.setImageResource(
+            if (soundOnTablet == true) R.drawable.ic_speaker else R.drawable.ic_speaker_off,
+        )
+        binding.soundButton.contentDescription =
+            if (soundOnTablet == true) "Play sound on the Mac" else "Play sound on the tablet"
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean =
@@ -848,7 +862,7 @@ class MainActivity : AppCompatActivity() {
     private fun applySettingsButtonVisibility() {
         binding.settingsButton.visibility =
             if (prefs.hideSettingsButton) View.GONE else View.VISIBLE
-        updateKeyboardButton()
+        updateSideButtons()
     }
 
     private val revealHandler = Handler(Looper.getMainLooper())
@@ -856,13 +870,13 @@ class MainActivity : AppCompatActivity() {
         Runnable {
             if (isConnected && prefs.hideSettingsButton) {
                 binding.settingsButton.visibility = View.GONE
-                updateKeyboardButton()
+                updateSideButtons()
             }
         }
 
     private fun revealSettingsButtonTemporarily() {
         binding.settingsButton.visibility = View.VISIBLE
-        updateKeyboardButton()
+        updateSideButtons()
         revealHandler.removeCallbacks(hideSettingsButtonRunnable)
         revealHandler.postDelayed(hideSettingsButtonRunnable, 5_000L)
     }
@@ -987,15 +1001,20 @@ class MainActivity : AppCompatActivity() {
         binding.settingsButton.translationX = 0f
         binding.settingsButton.translationY = 0f
 
-        // The keyboard icon stands beside it, on the side with room.
+        // The keyboard and speaker icons stand beside it, on the side with room.
         val keyboardId = binding.keyboardButton.id
         val gap = (12 * resources.displayMetrics.density).toInt()
         constraintSet.clear(keyboardId, ConstraintSet.START)
         constraintSet.clear(keyboardId, ConstraintSet.END)
+        val soundId = binding.soundButton.id
+        constraintSet.clear(soundId, ConstraintSet.START)
+        constraintSet.clear(soundId, ConstraintSet.END)
         if (position in listOf(1, 3, 4, 5, 6)) {
             constraintSet.connect(keyboardId, ConstraintSet.START, buttonId, ConstraintSet.END, gap)
+            constraintSet.connect(soundId, ConstraintSet.START, keyboardId, ConstraintSet.END, gap)
         } else {
             constraintSet.connect(keyboardId, ConstraintSet.END, buttonId, ConstraintSet.START, gap)
+            constraintSet.connect(soundId, ConstraintSet.END, keyboardId, ConstraintSet.START, gap)
         }
 
         constraintSet.applyTo(constraintLayout)
@@ -1209,6 +1228,7 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread { updateResolutionOverlay() }
         }
 
+        client.onSoundOutput = { runOnUiThread { updateSideButtons() } }
         client.onTypingStatus = { status ->
             runOnUiThread { if (client === streamClient && !client.isClosed) typing.onStatus(status) }
         }
