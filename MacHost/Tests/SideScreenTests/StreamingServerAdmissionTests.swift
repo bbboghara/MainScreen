@@ -188,6 +188,40 @@ final class StreamingServerAdmissionTests: XCTestCase {
         try await eventually("its delay") { server.linkMeter.sample(at: StreamingServer.clock()) != nil }
     }
 
+    func testSoundGoesOnlyToATabletThatPlaysIt() async throws {
+        let (server, port) = try await makeServer()
+        defer { server.stop() }
+        let offered = Flag(), chosen = Flag()
+        server.onSoundSupported = { offered.set() }
+        server.onSoundOutputChosen = { if $0 { chosen.set() } }
+        let packet = Data("a packet of sound".utf8)
+
+        let old = Client(host: "127.0.0.1", port: port)
+        old.send(Data([8]))
+        try await eventually("display config") { !old.received.isEmpty }
+        server.sendSound(packet)
+        server.sendSoundOutput(onTablet: true)
+        try await settle()
+        XCTAssertNil(old.received.range(of: packet), "an older tablet would not know the message")
+        XCTAssertFalse(offered.isSet)
+
+        let tablet = Client(host: "127.0.0.1", port: port)
+        tablet.send(Data([8, 34, 36, 1]))
+        try await eventually("the offer") { offered.isSet && chosen.isSet }
+        server.sendSoundOutput(onTablet: true)
+        server.sendSound(packet)
+        try await eventually("the sound") { tablet.received.range(of: Data([35, 0, 17]) + packet) != nil }
+        XCTAssertNotNil(tablet.received.range(of: Data([36, 1])))
+        XCTAssertNil(old.received.range(of: packet))
+    }
+
+    private final class Flag {
+        private let lock = NSLock()
+        private var value = false
+        func set() { lock.withLock { value = true } }
+        var isSet: Bool { lock.withLock { value } }
+    }
+
     func testATouchFarOffTheScreenIsBroughtBack() async throws {
         let (server, port) = try await makeServer()
         defer { server.stop() }

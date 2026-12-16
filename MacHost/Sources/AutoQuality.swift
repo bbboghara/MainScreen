@@ -135,6 +135,11 @@ final class LinkMeter {
         }
     }
 
+    /// Nothing has come back for a while: the link is down or stuck.
+    func isFarBehind(at now: Double) -> Bool {
+        lock.withLock { waiting.first.map { now - $0.sent > 1.5 } ?? false }
+    }
+
     /// So much is on its way that another frame would only arrive late.
     func isBehind(at now: Double) -> Bool {
         lock.withLock {

@@ -20,6 +20,8 @@
     <string>7bJdS/tTNvOEUEobUTrH7IxJsg/FBZcmSHyzY4ZU97I=</string>
     <key>SUEnableAutomaticChecks</key>
     <true/>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>Main Screen plays the Mac's sound on your tablet when you choose the tablet as the output.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
 </dict>

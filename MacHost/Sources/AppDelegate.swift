@@ -747,6 +747,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 self.streamingServer?.setDesktopSize(width: desktop.width, height: desktop.height)
                 self.streamingServer?.setDisplaySize(width: enc.width, height: enc.height, rotation: self.settings.rotation, flipHorizontal: self.settings.flipHorizontal, flipVertical: self.settings.flipVertical)
             }
+            streamingServer?.onSoundSupported = { [weak self] in
+                DispatchQueue.main.async {
+                    guard let self = self, TabletSound.isSupported else { return }
+                    self.settings.canPlayOnTablet = true
+                    self.sound.offer()
+                }
+            }
+            streamingServer?.onSoundOutputChosen = { [weak self] in self?.sound.set(onTablet: $0) }
             streamingServer?.onLinkCaughtUp = { [weak self] in self?.screenCapture?.sendHeldFrame() }
             streamingServer?.onKeyframeRequested = { [weak self] force in
                 self?.screenCapture?.requestKeyframeOrReplayCachedFrame(force: force)
@@ -1143,6 +1151,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         currentWirelessDevice = nil
 
         settings.isRunning = false
+        // Not at once: changing the display restarts the server, and the Mac
+        // would play out loud in between. It stays through a lost connection too.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
+            guard let self = self, self.streamingServer == nil, self.settings.canPlayOnTablet else { return }
+            self.settings.canPlayOnTablet = false
+            self.sound.withdraw()
+        }
         settings.activePolicy = nil
         settings.displayCreated = false
         settings.clientLink = nil
@@ -1164,6 +1179,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     private let eventSource = CGEventSource(stateID: .hidSystemState)
     private lazy var keyboard = KeyboardInjector(source: eventSource)
+    private lazy var sound: TabletSound = {
+        let sound = TabletSound()
+        sound.onPacket = { [weak self] in self?.streamingServer?.sendSound($0) }
+        sound.onChange = { [weak self] onTablet in
+            self?.settings.soundOnTablet = onTablet
+            self?.streamingServer?.sendSoundOutput(onTablet: onTablet)
+        }
+        sound.onProblem = { [weak self] in self?.settings.soundProblem = $0 }
+        return sound
+    }()
     private var mouse = MouseTracker()
     private var accessibilityWarningShown = false
     private var gestureState: GestureState = .idle
@@ -1611,12 +1636,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         momentumVelocityY = 0
     }
 
+    @objc private func toggleSound() {
+        sound.set(onTablet: !settings.soundOnTablet)
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         // Stop momentum scrolling
         stopMomentumScroll()
 
         // Stop server and cleanup
         stopServer()
+        if settings.canPlayOnTablet { sound.withdraw() }
 
         // Cancel all combine subscriptions
         cancellables.removeAll()
@@ -1679,6 +1709,13 @@ extension AppDelegate: NSMenuDelegate {
         let modeItem = NSMenuItem(title: "Connection Mode", action: nil, keyEquivalent: "")
         modeItem.submenu = modeMenu
         menu.addItem(modeItem)
+
+        if settings.canPlayOnTablet {
+            let soundItem = NSMenuItem(title: "Sound on the Tablet", action: #selector(toggleSound), keyEquivalent: "")
+            soundItem.target = self
+            soundItem.state = settings.soundOnTablet ? .on : .off
+            menu.addItem(soundItem)
+        }
 
         menu.addItem(.separator())
 
