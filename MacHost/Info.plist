@@ -26,6 +26,8 @@
     <false/>
     <key>SUEnableAutomaticChecks</key>
     <false/>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>Main Screen plays the Mac's sound on your tablet when you choose the tablet as the output.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSSupportsAutomaticGraphicsSwitching</key>

@@ -918,30 +918,42 @@ struct SettingsView: View {
         }
     }
 
+    private var soundHint: String {
+        if let problem = settings.soundProblem { return problem }
+        if !TabletSound.isSupported { return "Needs macOS 14.2 or later." }
+        if !settings.canPlayOnTablet { return "Connect a tablet that has the newest Main Screen app." }
+        return "You can also choose \"\(TabletSound.deviceName)\" in the Mac's Sound settings, like speakers or earphones. "
+            + "If the tablet stays silent, allow Main Screen under Privacy & Security → Screen & System Audio Recording."
+    }
+
     @ViewBuilder
     private var audioPane: some View {
-        // Sound to the tablet is part of SideScreen Pro: shown, not selectable.
-        FrostedGroupBox(title: "Audio", icon: "speaker.wave.2", content: {
+        FrostedGroupBox(title: "Audio", icon: "speaker.wave.2") {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Sound to the tablet")
+                        Text("Sound on the tablet")
                             .font(.system(size: 12, weight: .medium))
-                        Text("Play what the Mac plays through the tablet's speakers.")
+                        Text("The Mac itself is silent while this is on.")
                             .font(.system(size: 10))
                             .foregroundColor(.secondary)
                     }
                     Spacer()
-                    Toggle("", isOn: .constant(false))
+                    Toggle("", isOn: Binding(
+                        get: { settings.soundOnTablet },
+                        set: { settings.onSoundOutputChosen?($0) }
+                    ))
                         .labelsHidden()
-                        .disabled(true)
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                        .disabled(!settings.canPlayOnTablet)
                 }
-                Text("Sound to the tablet is part of SideScreen Pro.")
+                Text(soundHint)
                     .font(.system(size: 10))
-                    .foregroundColor(.secondary)
+                    .foregroundColor(settings.soundProblem == nil ? .secondary : .orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
-        }, trailing: { ProBadge() })
+        }
     }
 
     @ViewBuilder
@@ -1832,6 +1844,11 @@ class DisplaySettings: ObservableObject {
     @Published var listeningAddress: String?
     @Published var isRunning = false
     @Published var currentFPS: Double = 0
+    @Published var soundOnTablet = false
+    /// The tablet is listed as a sound output.
+    @Published var canPlayOnTablet = false
+    @Published var soundProblem: String?
+    var onSoundOutputChosen: ((Bool) -> Void)?
     /// What Auto has chosen; nil while it is not in charge.
     @Published var autoStatus: String?
     @Published var currentBitrate: Double = 0

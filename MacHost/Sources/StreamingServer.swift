@@ -71,12 +71,20 @@ private enum WireMessage {
     /// clients that sent probeSupport.
     static let probe: UInt8 = 33
 
+    /// Client→server, no payload: the tablet plays sound.
+    static let soundSupport: UInt8 = 34
+    /// Server→client, only after soundSupport: 2 bytes of length, then Opus.
+    static let sound: UInt8 = 35
+    /// Client→server: the speaker button, 1 for the tablet and 0 for the Mac.
+    /// Server→client, only after soundSupport: where the sound goes now.
+    static let soundOutput: UInt8 = 36
+
     /// Everything a tablet may start with. No HTTP request, web socket or TLS
     /// greeting does, and a web page open on the Mac can send nothing else.
     static let fromClient: Set<UInt8> = [
         touchEvent, ping, keyframeRequest, clientSupportsFrameMetadata, clientAvcOnly, clientDecoderLimits,
         clientSupportsDesktopGeometry, clientDecoderLimitTable, clientIdentity, mouseSupport, mouse,
-        typingProof, typingRequest, typedText, typedKey
+        typingProof, typingRequest, typedText, typedKey, probeSupport, soundSupport
     ]
 }
 
@@ -314,6 +322,9 @@ class StreamingServer {
     var onPairingCodeExhausted: (() -> Void)?
 
     let linkMeter = LinkMeter()
+    /// The tablet plays sound; answer with sendSoundOutput.
+    var onSoundSupported: (() -> Void)?
+    var onSoundOutputChosen: ((_ onTablet: Bool) -> Void)?
     /// A probe came back, and the link is not behind.
     var onLinkCaughtUp: (() -> Void)?
     static func clock() -> Double { Double(DispatchTime.now().uptimeNanoseconds) / 1_000_000_000 }
@@ -325,6 +336,8 @@ class StreamingServer {
     private var frameCount: UInt64 = 0
     private var droppedFrames: UInt64 = 0
     private var isProbing = false
+    /// Guarded by wireLock: read on the sound's own queue.
+    private var soundConnection: NWConnection?
     private var lastStatsTime = DispatchTime.now()
     private var displayWidth = 1920
     private var displayHeight = 1080
@@ -536,6 +549,7 @@ class StreamingServer {
         isReceiving = false
         connectionReady = false
         connection = nil
+        wireLock.withLock { soundConnection = nil }
         onClientDisconnected?()
     }
 
@@ -555,6 +569,7 @@ class StreamingServer {
         }
 
         connectionReady = false
+        wireLock.withLock { soundConnection = nil }
         linkMeter.reset()
         clientSupportsFrameMetadata = false
         clientIsAvcOnly = false
@@ -1286,6 +1301,17 @@ class StreamingServer {
                 linkMeter.answered(id, at: Self.clock())
                 if !linkMeter.isBehind(at: Self.clock()) { onLinkCaughtUp?() }
 
+            case WireMessage.soundSupport:
+                consumeInputBytes(1)
+                wireLock.withLock { soundConnection = connection }
+                onSoundSupported?()
+
+            case WireMessage.soundOutput:
+                guard inputBuffer.count >= 2 else { return }
+                let onTablet = inputBuffer.dropFirst().first == 1
+                consumeInputBytes(2)
+                onSoundOutputChosen?(onTablet)
+
             case WireMessage.typingRequest:
                 consumeInputBytes(1)
                 sendTypingStatus(to: connection)
@@ -1332,6 +1358,23 @@ class StreamingServer {
                 debugLog("Unknown client input type: \(msgType)")
                 consumeInputBytes(1)
             }
+        }
+    }
+
+    func sendSoundOutput(onTablet: Bool) {
+        guard let conn = wireLock.withLock({ soundConnection }) else { return }
+        transmit(Data([WireMessage.soundOutput, onTablet ? 1 : 0]), on: conn)
+    }
+
+    func sendSound(_ packet: Data) {
+        guard !isStopped, packet.count <= Int(UInt16.max), let conn = wireLock.withLock({ soundConnection }) else { return }
+        frameQueue.async { [weak self] in
+            guard let self = self else { return }
+            // Late sound is of no use; the picture is held back then as well.
+            guard !self.linkMeter.isFarBehind(at: Self.clock()) else { return }
+            let message = Data([WireMessage.sound, UInt8(packet.count >> 8), UInt8(packet.count & 0xFF)]) + packet
+            self.linkMeter.sent(message.count)
+            self.transmit(message, on: conn)
         }
     }
 
