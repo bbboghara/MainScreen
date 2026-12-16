@@ -8,7 +8,7 @@
 
 <p><em>Use your Android tablet as the main screen of a Mac mini, over USB-C or Wi-Fi</em></p>
 
-<p>An independent app based on <a href="https://github.com/tranvuongquocdat/SideScreen">Side Screen</a> by Tran Vuong Quoc Dat, changed since December 2026 and under the same GPL-3.0 license. The original developer does not make or support Main Screen.</p>
+<p>An independent app based on <a href="https://github.com/tranvuongquocdat/SideScreen">Side Screen</a> by Tran Vuong Quoc Dat, changed since December 2026 and released under GPL-3.0. The original developer does not make or support Main Screen.</p>
 
 ![Swift](https://img.shields.io/badge/Swift-FA7343?style=for-the-badge&logo=swift&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)
@@ -229,7 +229,7 @@ Grant Screen Recording permission: **System Preferences â†’ Privacy & Security â
 
 [GNU General Public License v3.0](LICENSE). Main Screen is free to use, change and share. If you distribute it or something built on it, that has to be under the same license, with its source code.
 
-Versions of Side Screen up to and including 1.3.0 were released under the [MIT License](LICENSE-MIT), which keeps applying to those versions.
+Main Screen is based on Side Screen 1.3.0, which was released under the [MIT License](LICENSE-MIT). That license keeps applying to the original code up to that version.
 
 ---
 
