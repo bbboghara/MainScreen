@@ -1,6 +1,7 @@
 import XCTest
 import CoreMedia
 import CoreVideo
+import VideoToolbox
 @testable import SideScreen
 
 /// Changing the bitrate while streaming rebuilt the compression session on the
@@ -13,6 +14,21 @@ final class VideoEncoderSettingsTests: XCTestCase {
             throw XCTSkip("No hardware HEVC encoder on this machine")
         }
         return encoder
+    }
+
+    /// The app only prefers hardware, so a session alone does not show that there
+    /// is any. Virtual Macs have none, and there no frame comes out in time.
+    private func requireHardwareEncoder() throws {
+        var session: VTCompressionSession?
+        let status = VTCompressionSessionCreate(
+            allocator: nil, width: 640, height: 400, codecType: kCMVideoCodecType_HEVC,
+            encoderSpecification: [
+                kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder: true
+            ] as CFDictionary,
+            imageBufferAttributes: nil, compressedDataAllocator: nil,
+            outputCallback: nil, refcon: nil, compressionSessionOut: &session)
+        if let session = session { VTCompressionSessionInvalidate(session) }
+        try XCTSkipIf(status != noErr, "No hardware HEVC encoder on this machine (\(status))")
     }
 
     private func makeFrame() -> CVPixelBuffer {
@@ -28,6 +44,7 @@ final class VideoEncoderSettingsTests: XCTestCase {
     }
 
     func testSliderDragWhileStreamingKeepsEncoding() throws {
+        try requireHardwareEncoder()
         let encoder = try makeEncoder()
         let frame = makeFrame()
         let outputs = OutputCounter()
