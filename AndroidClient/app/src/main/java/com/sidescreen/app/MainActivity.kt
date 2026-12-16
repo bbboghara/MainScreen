@@ -94,7 +94,7 @@ class MainActivity : AppCompatActivity() {
     private var checklistRunnable: Runnable? = null
     private var isConnected = false // Track connection state to prevent checklist conflicts
 
-    /** Whether a cable to a computer was there when the connection was made. */
+    /** Whether USB debugging over a cable was there when the connection was made. */
     private var connectedWithCable = false
 
     /** A mouse button went down on the picture and is still held. */
@@ -1245,7 +1245,7 @@ class MainActivity : AppCompatActivity() {
     ) {
         // Late news from a connection that a newer one, or the user, has already replaced.
         if (client !== streamClient || (connected && client.isClosed)) return
-        if (connected && !isConnected) connectedWithCable = hasCableToComputer()
+        if (connected && !isConnected) connectedWithCable = hasCableToComputer() && isUsbDebuggingOn()
         isConnected = connected
         reviewPrompter.onConnectionChanged(connected)
         if (isDestroyed) return
@@ -1922,12 +1922,7 @@ class MainActivity : AppCompatActivity() {
         updateChecklistItem(binding.checkDeveloperMode, isDeveloperModeEnabled)
 
         // Check USB Debugging (ADB enabled)
-        val isAdbEnabled =
-            Settings.Secure.getInt(
-                contentResolver,
-                Settings.Global.ADB_ENABLED,
-                0,
-            ) == 1
+        val isAdbEnabled = isUsbDebuggingOn()
         val hasCable = hasCableToComputer()
 
         // Check Mac Server (try to connect to port)
@@ -1946,17 +1941,21 @@ class MainActivity : AppCompatActivity() {
 
                 updateChecklistItem(binding.checkMacServer, isServerRunning)
 
-                // The Mac answers here only through adb: without a cable, that is wireless debugging.
-                val overWireless = isServerRunning && !hasCable
+                // The Mac answers here only through adb: if not over a cable, that is wireless debugging.
+                val overWireless = isServerRunning && !(hasCable && isAdbEnabled)
                 updateChecklistItem(binding.checkUsbDebugging, isAdbEnabled || overWireless)
                 binding.textUsbDebugging.text =
                     if (overWireless) "Wireless debugging enabled" else "USB debugging enabled"
                 updateChecklistItem(binding.checkUsbConnected, hasCable || overWireless)
                 binding.textUsbConnected.text =
-                    if (overWireless) "Connected by wireless debugging, no cable" else "USB cable connected"
+                    when {
+                        !overWireless -> "USB cable connected"
+                        hasCable -> "Connected by wireless debugging, not the cable"
+                        else -> "Connected by wireless debugging, no cable"
+                    }
 
                 // Update main status indicator based on all checklist items
-                val allReady = isDeveloperModeEnabled && isServerRunning && (overWireless || isAdbEnabled)
+                val allReady = isDeveloperModeEnabled && isServerRunning
                 updateMainStatus(allReady)
             }
         }
@@ -1985,6 +1984,10 @@ class MainActivity : AppCompatActivity() {
             },
         )
     }
+
+    /** Debugging over a cable. Android has a setting of its own for wireless debugging. */
+    private fun isUsbDebuggingOn(): Boolean =
+        Settings.Global.getInt(contentResolver, Settings.Global.ADB_ENABLED, 0) == 1
 
     /** True for a data cable to a computer; a charger, a keyboard or a mouse does not count. */
     private fun hasCableToComputer(): Boolean {

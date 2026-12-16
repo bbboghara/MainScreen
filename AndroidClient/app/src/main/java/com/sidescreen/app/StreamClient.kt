@@ -88,6 +88,9 @@ class StreamClient(
     /** Goes with everything typed, see TypingCodec on the Mac. */
     @Volatile private var typingSecret: ByteArray? = null
 
+    /** How many groups of [pairedTokens] the Mac has turned down. */
+    private var refusedProofs = 0
+
     /** Whether the Mac takes mouse messages; older ones only know touches. */
     @Volatile var macTakesMouse = false
         private set
@@ -872,16 +875,18 @@ class StreamClient(
         extra: ByteArray,
     ) {
         typingSecret = if (status == TypingStatus.ALLOWED) extra else null
-        if (status != TypingStatus.NEEDS_PROOF) {
-            onTypingStatus?.invoke(status)
+        val groups = pairedTokens().chunked(TypingWire.MAX_PROOFS)
+        if (status == TypingStatus.NEEDS_PROOF && refusedProofs < groups.size) {
+            sendInput(TypingWire.encodeProofs(groups[refusedProofs], extra))
             return
         }
-        val tokens = pairedTokens()
-        if (tokens.isEmpty()) {
-            onTypingStatus?.invoke(TypingStatus.NOT_PAIRED)
-        } else {
-            sendInput(TypingWire.encodeProofs(tokens, extra))
+        if (status == TypingStatus.NOT_PAIRED && refusedProofs + 1 < groups.size) {
+            refusedProofs++
+            requestTyping() // for a new challenge
+            return
         }
+        refusedProofs = 0
+        onTypingStatus?.invoke(if (status == TypingStatus.NEEDS_PROOF) TypingStatus.NOT_PAIRED else status)
     }
 
     /** Asks whether typing is allowed; the answer comes through [onTypingStatus]. */
