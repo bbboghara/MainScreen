@@ -1,6 +1,6 @@
 # Main Screen — Privacy Policy
 
-_Last updated: 2026-12-16_
+_Last updated: 2026-12-17_
 
 Main Screen turns an Android tablet or phone into the primary or secondary display of a Mac. It has two parts, a Mac app and an Android app. This policy describes what both do with your data.
 
@@ -8,13 +8,14 @@ Main Screen is an independent app based on Side Screen. This policy does not cov
 
 ## Summary
 
-**Main Screen does not send any personal data to its developer.** There are no accounts, no advertising and no crash reports. Your screen, touches and typing go only between your Mac and your tablet.
+**Main Screen does not send any personal data to its developer.** There are no accounts, no advertising and no crash reports. Your screen, sound, touches and typing go only between your Mac and your tablet.
 
 The Android app contains libraries made by Google. The one that scans QR codes sends Google technical information about its use, as described under [Third parties](#third-parties).
 
 ## What goes between the Mac and the tablet
 
 - **Screen content.** The Mac sends its picture to the tablet as video. It is shown and not stored.
+- **Sound.** When you choose the tablet as the sound output, the Mac sends what it plays to the tablet. It is played and not stored. The tablet's microphone is not used.
 - **Touch, mouse and typing.** What you do on the tablet is sent to the Mac so that you can control it. What you type is not stored or written to the logs.
 - **Tablet name and identifier.** The Android app makes a random identifier the first time it runs, and sends it with the tablet's name so that the Mac can bring back that tablet's settings. It does not come from a serial number. Clearing the app's data or reinstalling makes a new one.
 
@@ -22,7 +23,7 @@ How it travels depends on the connection:
 
 - **USB cable:** through the cable.
 - **Wireless debugging:** over your network, encrypted by Android. Debugging turned on with the older `adb tcpip` command is not encrypted, and typing is turned off there.
-- **Wi-Fi:** over your local network. It is encrypted when both apps are versions that support it. With an older version of either app, the picture and touches are not encrypted, and typing is turned off.
+- **Wi-Fi:** over your local network. It is encrypted when both apps are versions that support it. With an older version of either app, the picture, sound and touches are not encrypted, and typing is turned off.
 - **Tailscale or another VPN:** over the internet, through a service you choose and set up yourself. Its own privacy policy applies to it.
 
 ## What is stored on your devices
@@ -47,6 +48,7 @@ The logs stay on your devices unless you share them yourself, for example in a p
 | Permission | Why it is needed |
 |---|---|
 | Screen Recording | To send the picture to the tablet. |
+| System Audio Recording | To send the Mac's sound to the tablet, only while the tablet is the chosen output. |
 | Accessibility | To carry out touches, mouse actions and typing from the tablet. |
 | Local Network | To let the tablet connect over Wi-Fi. |
 

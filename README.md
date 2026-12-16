@@ -34,6 +34,7 @@ What it adds to Side Screen:
 
 - **Works without a monitor.** Paired tablets can connect over Wi-Fi when the Mac has no other screen, and the tablet reconnects by itself.
 - **Typing from the tablet.** The tablet's keyboard types on the Mac, with a row for ⌘, ⌥, ⌃, arrows and function keys.
+- **Sound on the tablet.** The tablet is on the Mac's list of sound outputs, next to speakers and earphones, and has a speaker button.
 - **Encrypted network connections.** Video, touch and typing are encrypted when both apps support it. The pairing key is not sent when connecting.
 - **Remote desktop over Tailscale.** See, touch and type on the Mac when you are away from it.
 - **Several saved Macs** on one tablet, each with its own Connect button.
@@ -72,6 +73,9 @@ Tap the keyboard button to type on the Mac with the tablet's on-screen keyboard.
 <div align="center">
   <img src="resources/screenshots/tablet_typing.png" alt="Tablet app: on-screen keyboard with the row of Mac keys" width="700"/>
 </div>
+
+### Sound on the Tablet
+Choose **Tablet (Main Screen)** in the Mac's Sound settings, or tap the speaker button on the tablet. The Mac is silent while its sound plays on the tablet. Needs macOS 14.2 or later, and macOS may ask for permission to record system audio.
 
 ### HiDPI (Retina) Support
 
@@ -166,7 +170,7 @@ USB mode remains the lowest-latency option for drawing or fast-paced gaming. Wir
 2. With Tailscale on, pair the tablet once by QR code, as in wireless mode. The code includes the Mac's Tailscale address. If you paired before you installed Tailscale, scan the code again
 3. Away from home, turn on Tailscale on the tablet, open **Main Screen** and tap **Connect** next to your Mac
 
-The Mac has to be awake, logged in and running Main Screen in **Wireless** mode, so turn on the settings under *Headless mode* below. A Mac without a monitor can also stay in USB mode with **Allow paired tablets over Wi-Fi when no monitor is connected** turned on. How smooth it feels depends on both internet connections. Sound and file transfer are not included.
+The Mac has to be awake, logged in and running Main Screen in **Wireless** mode, so turn on the settings under *Headless mode* below. A Mac without a monitor can also stay in USB mode with **Allow paired tablets over Wi-Fi when no monitor is connected** turned on. How smooth it feels depends on both internet connections. File transfer is not included.
 
 ### Headless mode (no Mac interaction)
 
