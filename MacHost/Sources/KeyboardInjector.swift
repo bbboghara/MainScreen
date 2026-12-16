@@ -135,10 +135,27 @@ final class KeyboardInjector {
 
     private func postKey(_ code: UInt16, down: Bool, modifiers: KeyModifiers) {
         guard let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down) else { return }
-        // Keeps what belongs to the key itself, such as the arrow keys' flags.
-        let own = event.flags.subtracting([.maskShift, .maskControl, .maskAlternate, .maskCommand, .maskAlphaShift])
-        event.flags = own.union(Self.flags(modifiers))
+        // A new event starts with the flags of the last one. An arrow key's Fn
+        // left on the next key would turn Cmd+V into Fn+Cmd+V, which does nothing.
+        let others = event.flags.subtracting([
+            .maskShift, .maskControl, .maskAlternate, .maskCommand, .maskAlphaShift, .maskSecondaryFn, .maskNumericPad,
+        ])
+        event.flags = others.union(Self.ownFlags(code)).union(Self.flags(modifiers))
         post(event)
+    }
+
+    /// What a Mac keyboard reports with the key itself.
+    static func ownFlags(_ code: UInt16) -> CGEventFlags {
+        switch Int(code) {
+        case kVK_LeftArrow, kVK_RightArrow, kVK_UpArrow, kVK_DownArrow:
+            return [.maskSecondaryFn, .maskNumericPad]
+        case kVK_Home, kVK_End, kVK_PageUp, kVK_PageDown, kVK_ForwardDelete,
+             kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6,
+             kVK_F7, kVK_F8, kVK_F9, kVK_F10, kVK_F11, kVK_F12:
+            return .maskSecondaryFn
+        default:
+            return []
+        }
     }
 
     static func flags(_ modifiers: KeyModifiers) -> CGEventFlags {

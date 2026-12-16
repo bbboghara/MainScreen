@@ -81,6 +81,16 @@ final class TypingTests: XCTestCase {
         XCTAssertEqual(events().count, 4)
     }
 
+    func testFnStaysWithTheKeysThatHaveIt() {
+        XCTAssertEqual(KeyboardInjector.ownFlags(UInt16(kVK_LeftArrow)), [.maskSecondaryFn, .maskNumericPad])
+        XCTAssertEqual(KeyboardInjector.ownFlags(UInt16(kVK_ANSI_V)), [])
+        let (keyboard, events) = recorder()
+        keyboard.handle(.key(SpecialKey.left.rawValue, [], .tap))
+        keyboard.handle(.key(UInt8(ascii: "v"), .command, .tap))
+        XCTAssertTrue(events()[0].flags.contains(.maskSecondaryFn))
+        XCTAssertFalse(events().dropFirst(2).contains { $0.flags.contains(.maskSecondaryFn) })
+    }
+
     func testTypedTextCarriesNoModifiers() {
         let (keyboard, events) = recorder()
         keyboard.handle(.text("Hi"))
