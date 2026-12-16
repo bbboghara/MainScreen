@@ -153,7 +153,7 @@ class TypingController(
     fun close() {
         if (!isOpen) return
         setNextModifiers(0)
-        binding.typingView.finishWord()
+        binding.typingView.endText()
         isOpen = false
         handler.removeCallbacks(recenter)
         inputMethods.hideSoftInputFromWindow(binding.typingView.windowToken, 0)
@@ -197,7 +197,7 @@ class TypingController(
             MotionEvent.ACTION_DOWN -> {
                 handler.removeCallbacks(recenter)
                 // The tap can move the Mac's cursor away from the word.
-                if (isOpen && binding.typingView.isWriting) startNewWord()
+                if (isOpen) binding.typingView.endText()
                 downX = event.x
                 downY = event.y
             }
@@ -213,21 +213,29 @@ class TypingController(
 
     // ==================== What the on-screen keyboard types ====================
 
-    override fun onEdit(edit: ComposingText.Edit) {
+    override fun onEdit(edit: TypedText.Edit) {
         val modifiers = nextModifiers
         if (modifiers != 0 && edit.text.isNotEmpty()) {
             setNextModifiers(0)
             // A whole word, from a suggestion or a swipe, is not a shortcut.
             if (edit.text.length == 1 && edit.text[0] in ' '..'~') {
                 sendShortcut(edit.text[0], modifiers)
-                binding.typingView.forgetWord()
-                inputMethods.restartInput(binding.typingView)
+                binding.typingView.endText()
                 return
             }
         }
+        moveCursor(edit.move)
         repeat(edit.backspaces) { client()?.sendKey(MacKey.BACKSPACE, 0, MacKey.ACTION_TAP) }
         client()?.sendText(edit.text)
+        moveCursor(edit.moveAfter)
     }
+
+    private fun moveCursor(steps: Int) {
+        val key = if (steps < 0) MacKey.LEFT else MacKey.RIGHT
+        repeat(abs(steps)) { client()?.sendKey(key, 0, MacKey.ACTION_TAP) }
+    }
+
+    override fun onCommand(character: Char) = sendShortcut(character, MacKey.MOD_COMMAND)
 
     override fun onWaitingText(text: String) {
         waitingText.text = text
@@ -250,23 +258,26 @@ class TypingController(
         client()?.sendKey(character.lowercaseChar().code, modifiers or shift, MacKey.ACTION_TAP)
     }
 
-    /** The keyboard must not go on correcting a word once another key came after it. */
-    private fun startNewWord() {
-        binding.typingView.finishWord()
-        inputMethods.restartInput(binding.typingView)
-    }
-
     // ==================== Physical keyboard ====================
 
     /** A key the on-screen keyboard knows nothing of, so its word ends here. */
     fun onPhysicalKey(event: KeyEvent): Boolean {
         val types = event.action == KeyEvent.ACTION_DOWN && !KeyEvent.isModifierKey(event.keyCode)
-        if (types && isOpen && binding.typingView.isWriting) startNewWord()
+        if (types && isOpen) binding.typingView.endText()
         return onKey(event)
     }
 
+    /** A key from the on-screen keyboard that is not text. */
+    override fun onKeyPress(event: KeyEvent): Boolean {
+        val special = MacKey.of(event.keyCode) ?: return onKey(event)
+        if (special >= MacKey.SHIFT) return true
+        client()?.sendKey(special, MacKey.modifiers(event.metaState) or nextModifiers, MacKey.ACTION_TAP)
+        setNextModifiers(0)
+        return true
+    }
+
     /** @return false for keys that are the tablet's own, such as Back and volume. */
-    override fun onKey(event: KeyEvent): Boolean {
+    private fun onKey(event: KeyEvent): Boolean {
         val special = MacKey.of(event.keyCode)
         val character = event.unicodeChar
         val plain = event.getUnicodeChar(0)
@@ -390,7 +401,7 @@ class TypingController(
     ) {
         modifierButtons[modifier] =
             addButton(label, description) {
-                startNewWord()
+                binding.typingView.endText()
                 setNextModifiers(nextModifiers xor modifier)
             }
     }
@@ -402,7 +413,7 @@ class TypingController(
         key: Int,
     ) {
         fun press() {
-            startNewWord()
+            binding.typingView.endText()
             onKeyTap(key, 1)
         }
         val button = addButton(label, description) { press() }

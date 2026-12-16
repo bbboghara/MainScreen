@@ -2,6 +2,7 @@ package com.sidescreen.app
 
 import android.view.KeyEvent
 import java.io.ByteArrayOutputStream
+import java.text.BreakIterator
 
 /** Whether the Mac lets this tablet type, see TypingStatus on the Mac. */
 enum class TypingStatus {
@@ -131,67 +132,100 @@ object TypingWire {
 }
 
 /**
- * Follows the word the on-screen keyboard is still working on.
+ * Follows the text the on-screen keyboard is editing, and works out the keys
+ * that bring the Mac's copy in line with it.
  *
- * Latin letters go to the Mac as they are typed, and a correction deletes back
- * to where the word differs. Other scripts wait until the keyboard settles on
- * the text: one letter there can replace several, and how much a Mac app
- * deletes at a time differs, so corrections would garble it.
+ * Latin letters go to the Mac as they are typed. Other scripts wait until the
+ * keyboard settles on the word: one letter there can replace several, and how
+ * much a Mac app deletes at a time differs, so corrections would garble it.
  */
-class ComposingText {
-    data class Edit(val backspaces: Int, val text: String)
+class TypedText {
+    /** Cursor steps (left is negative), deletions, new text, and steps again. */
+    data class Edit(
+        val move: Int = 0,
+        val backspaces: Int = 0,
+        val text: String = "",
+        val moveAfter: Int = 0,
+    )
 
-    /** What the Mac already has of the current word. */
+    /** What the Mac has, and where its cursor is in it. */
     private var sent = ""
+    private var cursor = 0
 
     /** The current word, when it is waiting here. */
     var waiting = ""
         private set
 
-    /** What was last settled, while a correction can still delete it. */
-    private var settled = ""
-
-    val isWriting get() = sent.isNotEmpty() || waiting.isNotEmpty()
-
-    fun update(text: String): Edit {
-        if (text.all { it in ' '..LAST_LATIN }) {
-            waiting = ""
-            return replaceSent(text)
-        }
-        waiting = text
-        return replaceSent("")
-    }
-
-    fun commit(text: String): Edit {
-        waiting = ""
-        settled = if (text.all { it in ' '..LAST_LATIN }) text else ""
-        return replaceSent(text).also { sent = "" }
-    }
-
-    /** The keyboard puts [text] in place of the last [count] characters. */
-    fun replace(
-        count: Int,
-        text: String,
-    ): Edit {
-        if (!isWriting) sent = settled
-        return commit(waiting.ifEmpty { sent }.dropLast(count) + text)
-    }
-
-    /** The keyboard leaves the word as it is. */
-    fun finish(): Edit = if (isWriting) commit(waiting.ifEmpty { sent }) else Edit(0, "")
-
     fun reset() {
         sent = ""
+        cursor = 0
         waiting = ""
-        settled = ""
     }
 
-    private fun replaceSent(text: String): Edit {
-        val same = sent.commonPrefixWith(text).length
-        val edit = Edit(sent.length - same, text.substring(same))
-        sent = text
-        return edit
+    /** [composingStart] and [composingEnd] are -1 when no word is being written. */
+    fun update(
+        text: String,
+        selection: Int,
+        composingStart: Int = -1,
+        composingEnd: Int = -1,
+    ): Edit {
+        val word = if (composingStart in 0 until composingEnd) text.substring(composingStart, composingEnd) else ""
+        if (word.all { it in ' '..LAST_LATIN }) {
+            waiting = ""
+            return bringTo(text, selection)
+        }
+        waiting = word
+        val before = selection.coerceAtMost(composingStart)
+        val after = (selection - composingEnd).coerceAtLeast(0)
+        return bringTo(text.removeRange(composingStart, composingEnd), before + after)
     }
+
+    private fun bringTo(
+        text: String,
+        selection: Int,
+    ): Edit {
+        val old = sent
+        val from = cursor
+        sent = text
+        cursor = selection
+        if (old == text) return Edit(move = steps(old, from, selection))
+
+        var start = old.commonPrefixWith(text).length
+        while (start > 0 && !(isBoundary(old, start) && isBoundary(text, start))) start--
+        // At the end of the text, type the rest again: that needs no cursor keys.
+        if (from == old.length && selection == text.length) {
+            return Edit(backspaces = characters(old.substring(start)), text = text.substring(start))
+        }
+        var same = old.substring(start).commonSuffixWith(text.substring(start)).length
+        while (same > 0 && !(isBoundary(old, old.length - same) && isBoundary(text, text.length - same))) same--
+        val end = old.length - same
+        val typed = text.substring(start, text.length - same)
+        return Edit(
+            move = steps(old, from, end),
+            backspaces = characters(old.substring(start, end)),
+            text = typed,
+            moveAfter = steps(text, start + typed.length, selection),
+        )
+    }
+
+    private fun steps(
+        text: String,
+        from: Int,
+        to: Int,
+    ): Int = if (to >= from) characters(text.substring(from, to)) else -characters(text.substring(to, from))
+
+    /** As a reader counts them: an emoji of several code points is one. */
+    private fun characters(text: String): Int {
+        val breaks = BreakIterator.getCharacterInstance().apply { setText(text) }
+        var count = 0
+        while (breaks.next() != BreakIterator.DONE) count++
+        return count
+    }
+
+    private fun isBoundary(
+        text: String,
+        at: Int,
+    ): Boolean = BreakIterator.getCharacterInstance().apply { setText(text) }.isBoundary(at)
 
     private companion object {
         /** Up to here every letter is one character and one delete. */

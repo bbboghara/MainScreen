@@ -58,55 +58,49 @@ class TypingWireTest {
         assertEquals(TypingStatus.INPUT_OFF, TypingStatus.of(99))
     }
 
+    private fun TypedText.write(
+        word: String,
+        before: String = "",
+    ) = update(before + word, before.length + word.length, before.length, before.length + word.length)
+
+    private fun TypedText.settle(text: String) = update(text, text.length)
+
     @Test
     fun `latin letters go out as typed and corrections delete back`() {
-        val word = ComposingText()
-        assertEquals(ComposingText.Edit(0, "t"), word.update("t"))
-        assertEquals(ComposingText.Edit(0, "eh"), word.update("teh"))
-        assertEquals(ComposingText.Edit(2, "he "), word.commit("the "))
-        assertEquals(ComposingText.Edit(0, "x"), word.update("x"))
-        assertEquals(ComposingText.Edit(0, ""), word.finish())
-        assertEquals(ComposingText.Edit(0, ""), word.finish())
+        val text = TypedText()
+        assertEquals(TypedText.Edit(text = "t"), text.write("t"))
+        assertEquals(TypedText.Edit(text = "eh"), text.write("teh"))
+        assertEquals(TypedText.Edit(), text.settle("teh"))
+        assertEquals(TypedText.Edit(backspaces = 2, text = "he "), text.settle("the "))
+        assertEquals(TypedText.Edit(text = "x"), text.write("x", before = "the "))
+        assertEquals(TypedText.Edit(backspaces = 1), text.settle("the "))
+    }
+
+    @Test
+    fun `a change inside the text moves the cursor there and back`() {
+        val text = TypedText()
+        text.settle("one two")
+        assertEquals(TypedText.Edit(move = -4), text.update("one two", 3))
+        assertEquals(TypedText.Edit(text = "s"), text.update("ones two", 4))
+        assertEquals(TypedText.Edit(move = 2, backspaces = 1, text = "T", moveAfter = -2), text.update("ones Two", 4))
+        assertEquals(TypedText.Edit(move = 4), text.update("ones Two", 8))
     }
 
     @Test
     fun `other scripts wait until they are settled`() {
-        val word = ComposingText()
-        assertEquals(ComposingText.Edit(0, "na"), word.update("na"))
-        assertEquals(ComposingText.Edit(2, ""), word.update("ન"))
-        assertEquals("ન", word.waiting)
-        assertEquals(ComposingText.Edit(0, "નમસ્તે"), word.commit("નમસ્તે"))
-        assertEquals("", word.waiting)
+        val text = TypedText()
+        assertEquals(TypedText.Edit(text = "na"), text.write("na"))
+        assertEquals(TypedText.Edit(backspaces = 2), text.write("ન"))
+        assertEquals("ન", text.waiting)
+        assertEquals(TypedText.Edit(text = "નમસ્તે"), text.settle("નમસ્તે"))
+        assertEquals("", text.waiting)
+        assertEquals(TypedText.Edit(text = " "), text.settle("નમસ્તે "))
     }
 
     @Test
-    fun `a changed word replaces the one on the Mac`() {
-        val word = ComposingText()
-        word.update("teh")
-        assertEquals(ComposingText.Edit(2, "he"), word.replace(3, "the"))
-        // Also when the keyboard has just let go of the word.
-        word.update("teh")
-        word.finish()
-        assertEquals(ComposingText.Edit(2, "he"), word.replace(3, "the"))
-        // But not once the cursor can be elsewhere.
-        word.update("teh")
-        word.finish()
-        word.reset()
-        assertEquals(ComposingText.Edit(0, "the"), word.replace(3, "the"))
-    }
-
-    @Test
-    fun `a changed word of another script is sent once`() {
-        val word = ComposingText()
-        word.update("ન")
-        assertEquals(ComposingText.Edit(0, "નમ"), word.replace(1, "નમ"))
-        assertEquals("", word.waiting)
-    }
-
-    @Test
-    fun `waiting text is sent when the keyboard leaves it`() {
-        val word = ComposingText()
-        word.update("ન")
-        assertEquals(ComposingText.Edit(0, "ન"), word.finish())
+    fun `an emoji is one delete`() {
+        val text = TypedText()
+        text.settle("a🙂")
+        assertEquals(TypedText.Edit(backspaces = 1), text.settle("a"))
     }
 }
