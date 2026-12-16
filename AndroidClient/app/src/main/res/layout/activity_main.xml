@@ -178,13 +178,17 @@
             android:src="@drawable/ic_keyboard" />
     </androidx.cardview.widget.CardView>
 
-    <!-- Typing: what the on-screen keyboard types into, and the row of Mac keys -->
+    <!-- Typing: what the on-screen keyboard types into, and the row of Mac keys.
+         Android moves the whole window until the focused view is clear of the status
+         bar and the keyboard, so it has to stand where neither reaches. -->
     <com.sidescreen.app.TypingView
         android:id="@+id/typingView"
         android:layout_width="1dp"
         android:layout_height="1dp"
         android:focusable="false"
         app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintVertical_bias="0.2"
         app:layout_constraintStart_toStartOf="parent" />
 
     <HorizontalScrollView
