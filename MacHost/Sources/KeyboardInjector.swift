@@ -135,12 +135,10 @@ final class KeyboardInjector {
 
     private func postKey(_ code: UInt16, down: Bool, modifiers: KeyModifiers) {
         guard let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down) else { return }
-        // A new event starts with the flags of the last one. An arrow key's Fn
-        // left on the next key would turn Cmd+V into Fn+Cmd+V, which does nothing.
-        let others = event.flags.subtracting([
-            .maskShift, .maskControl, .maskAlternate, .maskCommand, .maskAlphaShift, .maskSecondaryFn, .maskNumericPad,
-        ])
-        event.flags = others.union(Self.ownFlags(code)).union(Self.flags(modifiers))
+        // Exactly these, and nothing of what a new event starts with: macOS would
+        // add the last key's flags again. After an arrow key, which has Fn, Cmd+V
+        // would arrive as Fn+Cmd+V and do nothing.
+        event.flags = Self.ownFlags(code).union(Self.flags(modifiers))
         post(event)
     }
 

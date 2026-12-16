@@ -88,7 +88,8 @@ final class TypingTests: XCTestCase {
         keyboard.handle(.key(SpecialKey.left.rawValue, [], .tap))
         keyboard.handle(.key(UInt8(ascii: "v"), .command, .tap))
         XCTAssertTrue(events()[0].flags.contains(.maskSecondaryFn))
-        XCTAssertFalse(events().dropFirst(2).contains { $0.flags.contains(.maskSecondaryFn) })
+        // Nothing else either: any flag macOS put there makes it add the old ones.
+        XCTAssertEqual(events()[3].flags, .maskCommand)
     }
 
     func testTypedTextCarriesNoModifiers() {
