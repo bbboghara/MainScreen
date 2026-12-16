@@ -10,7 +10,6 @@ import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.graphics.drawable.ColorDrawable
-import android.hardware.usb.UsbManager
 import android.media.MediaFormat
 import android.os.Build
 import android.os.Bundle
@@ -93,6 +92,9 @@ class MainActivity : AppCompatActivity() {
     private val checklistHandler = Handler(Looper.getMainLooper())
     private var checklistRunnable: Runnable? = null
     private var isConnected = false // Track connection state to prevent checklist conflicts
+
+    /** Whether a cable to a computer was there when the connection was made. */
+    private var connectedWithCable = false
 
     // Bringing back a dropped connection. UI thread only.
     private val reconnectPolicy = ReconnectPolicy()
@@ -777,7 +779,7 @@ class MainActivity : AppCompatActivity() {
         val host = streamClient?.connectedHost?.takeIf { isConnected }
         dialog.findViewById<TextView>(R.id.connectionLink).text =
             when {
-                host != null -> ConnectionLink.of(host).label
+                host != null -> ConnectionLink.of(host, connectedWithCable).label
                 reconnecting -> "Reconnecting…"
                 else -> "Not connected"
             }
@@ -1247,6 +1249,7 @@ class MainActivity : AppCompatActivity() {
     ) {
         // Late news from a connection that a newer one, or the user, has already replaced.
         if (client !== streamClient || (connected && client.isClosed)) return
+        if (connected && !isConnected) connectedWithCable = hasCableToComputer()
         isConnected = connected
         reviewPrompter.onConnectionChanged(connected)
         if (isDestroyed) return
@@ -1874,12 +1877,7 @@ class MainActivity : AppCompatActivity() {
                 Settings.Global.ADB_ENABLED,
                 0,
             ) == 1
-        updateChecklistItem(binding.checkUsbDebugging, isAdbEnabled)
-
-        // Check USB connected (check if any USB device is connected)
-        val usbManager = getSystemService(Context.USB_SERVICE) as UsbManager
-        val isUsbConnected = usbManager.deviceList.isNotEmpty() || isCharging()
-        updateChecklistItem(binding.checkUsbConnected, isUsbConnected)
+        val hasCable = hasCableToComputer()
 
         // Check Mac Server (try to connect to port)
         lifecycleScope.launch(Dispatchers.IO) {
@@ -1897,8 +1895,17 @@ class MainActivity : AppCompatActivity() {
 
                 updateChecklistItem(binding.checkMacServer, isServerRunning)
 
+                // The Mac answers here only through adb: without a cable, that is wireless debugging.
+                val overWireless = isServerRunning && !hasCable
+                updateChecklistItem(binding.checkUsbDebugging, isAdbEnabled || overWireless)
+                binding.textUsbDebugging.text =
+                    if (overWireless) "Wireless debugging enabled" else "USB debugging enabled"
+                updateChecklistItem(binding.checkUsbConnected, hasCable || overWireless)
+                binding.textUsbConnected.text =
+                    if (overWireless) "Connected by wireless debugging, no cable" else "USB cable connected"
+
                 // Update main status indicator based on all checklist items
-                val allReady = isDeveloperModeEnabled && isAdbEnabled && isUsbConnected && isServerRunning
+                val allReady = isDeveloperModeEnabled && isServerRunning && (overWireless || isAdbEnabled)
                 updateMainStatus(allReady)
             }
         }
@@ -1928,12 +1935,11 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun isCharging(): Boolean {
-        val intentFilter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
-        val batteryStatus = registerReceiver(null, intentFilter)
-        val status = batteryStatus?.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1) ?: -1
-        return status == android.os.BatteryManager.BATTERY_STATUS_CHARGING ||
-            status == android.os.BatteryManager.BATTERY_STATUS_FULL
+    /** True for a data cable to a computer; a charger, a keyboard or a mouse does not count. */
+    private fun hasCableToComputer(): Boolean {
+        // Android keeps the last one of these, so it can be read without waiting.
+        val state = registerReceiver(null, IntentFilter("android.hardware.usb.action.USB_STATE"))
+        return state?.getBooleanExtra("configured", false) == true
     }
 
     /**
