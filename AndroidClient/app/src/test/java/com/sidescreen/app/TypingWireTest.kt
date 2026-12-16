@@ -39,6 +39,19 @@ class TypingWireTest {
     }
 
     @Test
+    fun `pairing is proved without sending the key`() {
+        val token = ByteArray(32) { 7 }
+        val message = TypingWire.encodeProofs(listOf(ByteArray(32), token), secret)
+        assertEquals(2 + 2 * 32, message.size)
+        assertArrayEquals(byteArrayOf(27, 2), message.copyOf(2))
+        // The same value is in the Mac app's tests.
+        assertEquals(
+            "adbf4765a62c4b2c54134dc3613f74954fa30783ffb4025b0bdaaab7acedd635",
+            message.drop(2 + 32).joinToString("") { "%02x".format(it) },
+        )
+    }
+
+    @Test
     fun `android keys become mac keys`() {
         assertEquals(MacKey.BACKSPACE, MacKey.of(KeyEvent.KEYCODE_DEL))
         assertEquals(152, MacKey.of(KeyEvent.KEYCODE_F12))
@@ -55,6 +68,8 @@ class TypingWireTest {
     fun `an unknown status is a no`() {
         assertEquals(TypingStatus.ALLOWED, TypingStatus.of(0))
         assertEquals(TypingStatus.NEEDS_PRIVATE_LINK, TypingStatus.of(1))
+        assertEquals(TypingStatus.NEEDS_PROOF, TypingStatus.of(4))
+        assertEquals(TypingStatus.NOT_PAIRED, TypingStatus.of(5))
         assertEquals(TypingStatus.INPUT_OFF, TypingStatus.of(99))
     }
 

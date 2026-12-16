@@ -3,6 +3,8 @@ package com.sidescreen.app
 import android.view.KeyEvent
 import java.io.ByteArrayOutputStream
 import java.text.BreakIterator
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
 /** Whether the Mac lets this tablet type, see TypingStatus on the Mac. */
 enum class TypingStatus {
@@ -12,6 +14,10 @@ enum class TypingStatus {
     NEEDS_PRIVATE_LINK,
     INPUT_OFF,
     NEEDS_ACCESSIBILITY,
+
+    /** Over USB: the Mac wants to see that this tablet is paired. [StreamClient] answers it. */
+    NEEDS_PROOF,
+    NOT_PAIRED,
     ;
 
     companion object {
@@ -91,6 +97,7 @@ object MacKey {
 
 /** The typing messages, see TypingCodec on the Mac. */
 object TypingWire {
+    const val MESSAGE_PROOF = 27
     const val MESSAGE_REQUEST = 28
     const val MESSAGE_STATUS = 29
     const val MESSAGE_TEXT = 30
@@ -99,6 +106,31 @@ object TypingWire {
 
     /** The Mac takes 4096 bytes at a time, and a character needs up to four. */
     private const val MAX_CODE_POINTS = 1000
+
+    private const val MAX_PROOFS = 8
+
+    /**
+     * Shows that this tablet knows the Mac's pairing key, without sending it.
+     * Over USB nothing says which Mac this is, so there is a proof for each.
+     */
+    fun encodeProofs(
+        tokens: List<ByteArray>,
+        challenge: ByteArray,
+    ): ByteArray {
+        val proofs = tokens.take(MAX_PROOFS).map { proof(it, challenge) }
+        val header = byteArrayOf(MESSAGE_PROOF.toByte(), proofs.size.toByte())
+        return proofs.fold(header) { message, proof -> message + proof }
+    }
+
+    private fun proof(
+        token: ByteArray,
+        challenge: ByteArray,
+    ): ByteArray {
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(token, "HmacSHA256"))
+        mac.update("typing-over-usb-1".toByteArray())
+        return mac.doFinal(challenge)
+    }
 
     /** [text] as one or more messages; empty for no text. */
     fun encodeText(
