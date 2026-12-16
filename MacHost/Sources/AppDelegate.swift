@@ -5,23 +5,6 @@ import ApplicationServices
 import os.log
 @preconcurrency import ScreenCaptureKit
 
-// Debug file logger - writes to /tmp/sidescreen.log
-func debugLog(_ message: String) {
-    let timestamp = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
-    let line = "[\(timestamp)] \(message)\n"
-    print(message)
-    if let data = line.data(using: .utf8) {
-        let url = URL(fileURLWithPath: "/tmp/sidescreen.log")
-        if let handle = try? FileHandle(forWritingTo: url) {
-            handle.seekToEndOfFile()
-            handle.write(data)
-            handle.closeFile()
-        } else {
-            try? data.write(to: url)
-        }
-    }
-}
-
 // MARK: - Gesture State Machine
 
 enum GestureState {
@@ -68,6 +51,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var cancellables = Set<AnyCancellable>()
     private var permissionCheckTimer: Timer?
     private var statusRefreshTimer: Timer?
+    private var lastUSBStatus: String?
     /// Reentrancy latch for startServer() — a second Start (double-clicked menu
     /// item, auto-start racing a manual click) must not build a second virtual
     /// display / server. Main-actor confined.
@@ -183,7 +167,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         isCheckingUSB = true
         let port = Int(settings.port)
         Task.detached { [weak self] in
-            let devices = StatusDetector.usbDevices()
+            let states = StatusDetector.usbDeviceStates()
+            let usbStatus = StatusDetector.describe(states)
+            let devices = StatusDetector.ready(states)
             // Every attached device needs its own reverse (see setupADBReverse).
             let reverseOK = !devices.isEmpty
                 && devices.allSatisfy { StatusDetector.adbReverseConfigured(port: port, serial: $0) }
@@ -192,6 +178,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 self.isCheckingUSB = false
 
                 let isConnected = !devices.isEmpty
+
+                // Only on change: this runs every 2 seconds.
+                if self.lastUSBStatus != usbStatus {
+                    self.lastUSBStatus = usbStatus
+                    debugLog("USB status: \(usbStatus)")
+                }
 
                 self.settings.usbDeviceConnected = isConnected
                 self.settings.adbReverseConfigured = reverseOK
@@ -510,16 +502,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// Setup ADB reverse port forwarding for USB connection
     func setupADBReverse() async {
         let port = settings.port
-        print("🔌 Setting up ADB reverse for port \(port)...")
         debugLog("🔌 setupADBReverse() invoked for port \(port)...")
 
         await Task.detached(priority: .utility) {
             guard let adbPath = StatusDetector.adbExecutablePath() else {
-                print("⚠️  ADB not found - USB connection may not work")
-                print("💡 Install Android SDK or run manually: adb reverse tcp:\(port) tcp:\(port)")
+                debugLog("⚠️  ADB not found - USB connection may not work")
+                debugLog("💡 Install Android SDK or run manually: adb reverse tcp:\(port) tcp:\(port)")
                 return
             }
-            print("📱 Found ADB at: \(adbPath)")
+            debugLog("📱 Found ADB at: \(adbPath)")
 
             // One reverse per attached device: a bare `adb reverse` fails with
             // "more than one device" as soon as a second tablet is plugged in.
@@ -527,7 +518,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             // listed yet; refreshStatusIndicators re-runs this once they are.
             let serials = StatusDetector.usbDevices()
             guard !serials.isEmpty else {
-                print("💡 No authorized Android device found — plug in via USB and allow debugging")
+                debugLog("💡 No authorized Android device found — plug in via USB and allow debugging")
                 return
             }
             for serial in serials {
@@ -560,23 +551,23 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 let output = String(data: data, encoding: .utf8) ?? ""
 
                 if process.terminationStatus == 0 {
-                    print("✅ ADB reverse setup successful for \(serial): tcp:\(port) -> tcp:\(port)")
+                    debugLog("✅ ADB reverse setup successful for \(serial): tcp:\(port) -> tcp:\(port)")
                     return
                 } else {
-                    print("⚠️  ADB reverse attempt \(attempt)/3 failed for \(serial): \(output.trimmingCharacters(in: .whitespacesAndNewlines))")
+                    debugLog("⚠️  ADB reverse attempt \(attempt)/3 failed for \(serial): \(output.trimmingCharacters(in: .whitespacesAndNewlines))")
                     if attempt < 3 {
                         try? await Task.sleep(nanoseconds: 1_000_000_000)
                     }
                 }
             } catch {
-                print("⚠️  Failed to run ADB (attempt \(attempt)/3): \(error.localizedDescription)")
+                debugLog("⚠️  Failed to run ADB (attempt \(attempt)/3): \(error.localizedDescription)")
                 if attempt < 3 {
                     try? await Task.sleep(nanoseconds: 1_000_000_000)
                 }
             }
         }
 
-        print("💡 Make sure Android device \(serial) is connected via USB with debugging enabled")
+        debugLog("💡 Make sure Android device \(serial) is connected via USB with debugging enabled")
     }
 
     @MainActor

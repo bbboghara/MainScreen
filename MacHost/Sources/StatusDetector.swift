@@ -28,28 +28,57 @@ enum StatusDetector {
         return flags.contains(.reachable) && !flags.contains(.connectionRequired)
     }
 
-    /// Run `adb devices`, return list of device serials in `device` state.
-    static func usbDevices() -> [String] {
-        guard let adbPath = adbExecutablePath() else { return [] }
+    /// One line of `adb devices`: the serial and its state, such as `device`,
+    /// `unauthorized` (USB debugging not yet allowed on the tablet) or `offline`.
+    struct USBDeviceState: Equatable {
+        let serial: String
+        let state: String
+    }
+
+    /// Run `adb devices`. Nil when adb is missing or the command fails.
+    static func usbDeviceStates() -> [USBDeviceState]? {
+        guard let adbPath = adbExecutablePath() else { return nil }
         let task = Process()
         task.executableURL = URL(fileURLWithPath: adbPath)
         task.arguments = ["devices"]
         let pipe = Pipe()
         task.standardOutput = pipe
-        task.standardError = Pipe()
+        task.standardError = FileHandle.nullDevice
         do {
             try task.run()
             task.waitUntilExit(limit: 10)
         } catch {
-            return []
+            return nil
         }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        let output = String(data: data, encoding: .utf8) ?? ""
-        return output.split(separator: "\n").compactMap { line in
+        guard task.terminationStatus == 0 else { return nil }
+        return parseDevices(String(data: data, encoding: .utf8) ?? "")
+    }
+
+    static func parseDevices(_ output: String) -> [USBDeviceState] {
+        output.split(whereSeparator: \.isNewline).compactMap { line in
             let parts = line.split(separator: "\t").map(String.init)
-            guard parts.count == 2, parts[1] == "device" else { return nil }
-            return parts[0]
+            guard parts.count == 2 else { return nil }
+            return USBDeviceState(serial: parts[0], state: parts[1])
         }
+    }
+
+    /// Serials of the devices that can be used, in `device` state.
+    static func ready(_ states: [USBDeviceState]?) -> [String] {
+        (states ?? []).filter { $0.state == "device" }.map(\.serial)
+    }
+
+    static func usbDevices() -> [String] {
+        ready(usbDeviceStates())
+    }
+
+    /// For the log: why USB can or cannot work right now.
+    static func describe(_ states: [USBDeviceState]?) -> String {
+        guard let states else { return "adb is missing or not answering" }
+        guard !states.isEmpty else {
+            return "no device (cable unplugged, charge-only, or USB debugging off)"
+        }
+        return states.map { "\($0.serial) \($0.state)" }.sorted().joined(separator: ", ")
     }
 
     /// Heuristic: parse `adb reverse --list` for `tcp:<port> tcp:<port>`.
