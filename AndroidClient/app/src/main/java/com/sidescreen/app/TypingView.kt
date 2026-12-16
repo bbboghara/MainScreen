@@ -1,21 +1,24 @@
 package com.sidescreen.app
 
 import android.content.Context
-import android.os.Build
+import android.text.Editable
 import android.text.InputType
+import android.text.Selection
+import android.text.SpannableStringBuilder
 import android.util.AttributeSet
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.TextAttribute
 import androidx.annotation.RequiresApi
-import kotlin.math.abs
 
 /**
- * What the on-screen keyboard types into. It shows nothing and keeps nothing:
- * the text belongs to the Mac.
+ * What the on-screen keyboard types into. It shows nothing. It remembers the
+ * text typed since the cursor was last moved, because keyboards correct words
+ * by their place in the text, and passes every change on.
  */
 class TypingView
     @JvmOverloads
@@ -24,33 +27,40 @@ class TypingView
         attrs: AttributeSet? = null,
     ) : View(context, attrs) {
         interface Listener {
-            fun onEdit(edit: ComposingText.Edit)
+            fun onEdit(edit: TypedText.Edit)
 
             fun onWaitingText(text: String)
 
-            fun onKey(event: KeyEvent): Boolean
+            fun onKeyPress(event: KeyEvent): Boolean
 
             fun onKeyTap(
                 key: Int,
                 count: Int,
             )
+
+            fun onCommand(character: Char)
         }
 
         var listener: Listener? = null
-        private val composing = ComposingText()
+        private val typed = TypedText()
+        private var connection: Connection? = null
+        private val inputMethods = context.getSystemService(InputMethodManager::class.java)
 
-        fun forgetWord() {
-            composing.reset()
+        val hasText get() = !connection?.buffer.isNullOrEmpty()
+
+        /** Sends what is still waiting, and starts afresh: the Mac's cursor may go elsewhere. */
+        fun endText() {
+            val hadText = hasText
+            connection?.finishComposingText()
+            forgetText()
+            if (hadText) inputMethods.restartInput(this)
+        }
+
+        private fun forgetText() {
+            connection?.clear()
+            typed.reset()
             listener?.onWaitingText("")
         }
-
-        /** Sends what is still waiting, so that the next key comes after it. */
-        fun finishWord() {
-            emit(composing.finish())
-            composing.reset()
-        }
-
-        val isWriting get() = composing.isWriting
 
         override fun onCheckIsTextEditor() = true
 
@@ -68,92 +78,148 @@ class TypingView
                 EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
             outAttrs.initialSelStart = 0
             outAttrs.initialSelEnd = 0
-            forgetWord()
-            return Connection()
+            forgetText()
+            return Connection().also { connection = it }
         }
 
-        private fun emit(edit: ComposingText.Edit) {
-            if (edit.backspaces > 0 || edit.text.isNotEmpty()) listener?.onEdit(edit)
-            listener?.onWaitingText(composing.waiting)
-        }
+        private inner class Connection : BaseInputConnection(this@TypingView, true) {
+            val buffer = SpannableStringBuilder()
+            private var depth = 0
 
-        private inner class Connection : BaseInputConnection(this@TypingView, false) {
+            init {
+                Selection.setSelection(buffer, 0)
+            }
+
+            fun clear() {
+                buffer.clear()
+                Selection.setSelection(buffer, 0)
+            }
+
+            override fun getEditable(): Editable = buffer
+
+            /** A keyboard may make one change in several steps; only the result counts. */
+            private inline fun edit(change: () -> Boolean): Boolean {
+                depth++
+                val done = change()
+                depth--
+                if (depth == 0) passOn()
+                return done
+            }
+
+            private fun passOn() {
+                // One that was replaced can still be told to finish.
+                if (connection !== this) return
+                val start = getComposingSpanStart(buffer)
+                val end = getComposingSpanEnd(buffer)
+                val cursor = Selection.getSelectionEnd(buffer).coerceAtLeast(0)
+                val edit = typed.update(buffer.toString(), cursor, start, end)
+                val anchor = Selection.getSelectionStart(buffer).coerceAtLeast(0)
+                inputMethods.updateSelection(this@TypingView, anchor, cursor, start, end)
+                listener?.onWaitingText(typed.waiting)
+                if (edit != TypedText.Edit()) listener?.onEdit(edit)
+                // An editor may indent the new line by itself, and long text is slow to compare.
+                if ('\n' in edit.text || (start < 0 && buffer.length > MAX_LENGTH)) endText()
+            }
+
+            override fun beginBatchEdit(): Boolean {
+                depth++
+                return true
+            }
+
+            override fun endBatchEdit(): Boolean {
+                if (depth > 0 && --depth == 0) passOn()
+                return depth > 0
+            }
+
             override fun setComposingText(
                 text: CharSequence,
                 newCursorPosition: Int,
-            ): Boolean {
-                emit(composing.update(text.toString()))
-                return true
-            }
+            ) = edit { super.setComposingText(text, newCursorPosition) }
 
             override fun commitText(
                 text: CharSequence,
                 newCursorPosition: Int,
-            ): Boolean {
-                emit(composing.commit(text.toString()))
-                return true
-            }
+            ) = edit { super.commitText(text, newCursorPosition) }
 
-            override fun finishComposingText(): Boolean {
-                emit(composing.finish())
-                return true
-            }
+            override fun finishComposingText() = edit { super.finishComposingText() }
+
+            override fun setComposingRegion(
+                start: Int,
+                end: Int,
+            ) = edit { super.setComposingRegion(start, end) }
+
+            override fun setSelection(
+                start: Int,
+                end: Int,
+            ) = edit { super.setSelection(start, end) }
 
             /** How keyboards swap a word for another suggestion since Android 14. */
-            @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+            @RequiresApi(34)
             override fun replaceText(
                 start: Int,
                 end: Int,
                 text: CharSequence,
                 newCursorPosition: Int,
                 textAttribute: TextAttribute?,
-            ): Boolean {
-                emit(composing.replace(abs(end - start), text.toString()))
-                return true
-            }
-
-            // The text already on the Mac cannot be picked up again.
-            override fun setComposingRegion(
-                start: Int,
-                end: Int,
-            ) = false
-
-            override fun getTextBeforeCursor(
-                length: Int,
-                flags: Int,
-            ): CharSequence = ""
-
-            override fun getTextAfterCursor(
-                length: Int,
-                flags: Int,
-            ): CharSequence = ""
-
-            override fun getCursorCapsMode(reqModes: Int) = 0
+            ) = edit { super.replaceText(start, end, text, newCursorPosition, textAttribute) }
 
             override fun deleteSurroundingText(
                 beforeLength: Int,
                 afterLength: Int,
             ): Boolean {
-                finishWord()
-                if (beforeLength > 0) listener?.onKeyTap(MacKey.BACKSPACE, beforeLength)
-                if (afterLength > 0) listener?.onKeyTap(MacKey.FORWARD_DELETE, afterLength)
+                val known = Selection.getSelectionStart(buffer).coerceAtLeast(0)
+                edit { super.deleteSurroundingText(beforeLength, afterLength) }
+                // Further back is text on the Mac that was not typed just now.
+                if (beforeLength > known) listener?.onKeyTap(MacKey.BACKSPACE, beforeLength - known)
                 return true
             }
 
             override fun deleteSurroundingTextInCodePoints(
                 beforeLength: Int,
                 afterLength: Int,
-            ) = deleteSurroundingText(beforeLength, afterLength)
+            ): Boolean {
+                val cursor = Selection.getSelectionStart(buffer).coerceAtLeast(0)
+                val known = Character.codePointCount(buffer, 0, cursor).coerceAtMost(beforeLength)
+                edit { super.deleteSurroundingTextInCodePoints(known, afterLength) }
+                if (beforeLength > known) listener?.onKeyTap(MacKey.BACKSPACE, beforeLength - known)
+                return true
+            }
 
             override fun performEditorAction(actionCode: Int): Boolean {
-                finishWord()
+                endText()
                 listener?.onKeyTap(MacKey.ENTER, 1)
                 return true
             }
 
-            override fun sendKeyEvent(event: KeyEvent): Boolean {
-                if (event.action == KeyEvent.ACTION_DOWN) finishWord()
-                return listener?.onKey(event) ?: false
+            /** The keyboard's own editing buttons. */
+            override fun performContextMenuAction(id: Int): Boolean {
+                val character =
+                    when (id) {
+                        android.R.id.selectAll -> 'a'
+                        android.R.id.copy -> 'c'
+                        android.R.id.cut -> 'x'
+                        android.R.id.paste, android.R.id.pasteAsPlainText -> 'v'
+                        android.R.id.undo -> 'z'
+                        else -> return false
+                    }
+                endText()
+                listener?.onCommand(character)
+                return true
             }
+
+            override fun sendKeyEvent(event: KeyEvent): Boolean {
+                // One press, not down and up: the up can get lost when the input restarts.
+                if (event.action != KeyEvent.ACTION_DOWN) return true
+                if (event.keyCode == KeyEvent.KEYCODE_DEL && Selection.getSelectionStart(buffer) > 0) {
+                    finishComposingText()
+                    return deleteSurroundingTextInCodePoints(1, 0)
+                }
+                if (!KeyEvent.isModifierKey(event.keyCode)) endText()
+                return listener?.onKeyPress(event) ?: false
+            }
+        }
+
+        private companion object {
+            const val MAX_LENGTH = 2000
         }
     }
