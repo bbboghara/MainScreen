@@ -13,12 +13,15 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.DataInputStream
+import java.io.EOFException
 import java.io.IOException
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 class StreamClient(
     private val host: String,
@@ -35,7 +38,20 @@ class StreamClient(
     private var socket: Socket? = null
     private var inputStream: DataInputStream? = null
     private var outputStream: java.io.DataOutputStream? = null
-    private var isConnected = false
+
+    @Volatile private var isConnected = false
+
+    /** The socket from before it connects, so that [close] can end an attempt that is still waiting. */
+    @Volatile private var openingSocket: Socket? = null
+    private val closed = AtomicBoolean(false)
+
+    /** A client is for one connection: once closed it stays closed. */
+    val isClosed: Boolean get() = closed.get()
+
+    /** Why the connection ended; meaningful once [onConnectionStatus] reported false. */
+    @Volatile
+    var sessionEnd = SessionEnd.LOST
+        private set
 
     // Callback includes actual frame size (may differ from buffer.size due to pooling),
     // receive timestamp, and whether the frame can restart HEVC decoding.
@@ -127,39 +143,47 @@ class StreamClient(
     private val touchDispatcher = touchExecutor.asCoroutineDispatcher()
     private val touchScope = CoroutineScope(touchDispatcher)
 
+    /**
+     * Connects over USB and runs until the connection ends.
+     *
+     * @throws IOException when the Mac did not answer. Over adb reverse the
+     *   connection itself always succeeds, because adb on the tablet accepts it,
+     *   so it counts only once the Mac has sent something.
+     */
     suspend fun connect() =
         withContext(Dispatchers.IO) {
-            try {
-                socket =
-                    Socket(host, port).apply {
-                        tcpNoDelay = true
-                    }
-                inputStream = DataInputStream(java.io.BufferedInputStream(socket?.getInputStream(), 65536))
-                outputStream = java.io.DataOutputStream(socket?.getOutputStream())
-                streamCodecIsHevc = true
-                codecNegotiated = false
-                prepareAdvertisements()
-                advertiseAvcOnlyIfNeeded() // MUST precede type 8: type 8 can trigger the server's early protocol finish
-                advertiseDecoderLimits() // Also before type 8, for the same reason
-                advertiseDesktopGeometrySupport() // Likewise
-                advertiseIdentity() // Likewise: the Mac picks this tablet's profile when type 8 lands
-                advertiseFrameMetadataSupport()
-                isConnected = true
-                lastKeyframeReceivedNs = 0L
-                synchronized(keyframeRequestLock) {
-                    lastKeyframeRequestNs = 0L
-                }
-
-                diagLog("Connected to $host:$port")
-                onConnectionStatus?.invoke(true)
-
-                receiveData()
-            } catch (e: Exception) {
-                Log.e(TAG, "❌ Connection error", e)
-                onConnectionStatus?.invoke(false)
-                cleanup()
-            }
+            val s = connectSocket(java.net.InetAddress.getByName(host), null, HostFallback.FULL_TIMEOUT_MS)
+            startProtocol(s)
+            val input = inputStream ?: throw IOException("closed")
+            input.mark(1)
+            if (input.read() < 0) throw EOFException("The Mac closed the connection")
+            input.reset()
+            stream()
         }
+
+    private fun startProtocol(s: Socket) {
+        s.soTimeout = SILENCE_TIMEOUT_MS
+        socket = s
+        inputStream = DataInputStream(java.io.BufferedInputStream(s.getInputStream(), 65536))
+        outputStream = java.io.DataOutputStream(s.getOutputStream())
+        streamCodecIsHevc = true
+        codecNegotiated = false
+        prepareAdvertisements()
+        advertiseAvcOnlyIfNeeded() // MUST precede type 8: type 8 can trigger the server's early protocol finish
+        advertiseDecoderLimits() // Also before type 8, for the same reason
+        advertiseDesktopGeometrySupport() // Likewise
+        advertiseIdentity() // Likewise: the Mac picks this tablet's profile when type 8 lands
+        advertiseFrameMetadataSupport()
+    }
+
+    /** Reports the connection and receives until it ends. */
+    private suspend fun stream() {
+        isConnected = true
+        if (isClosed) return
+        diagLog("Connected to $connectedHost:$port")
+        onConnectionStatus?.invoke(true)
+        receiveData()
+    }
 
     sealed class WirelessConnectError(msg: String) : Exception(msg) {
         object NetworkUnreachable : WirelessConnectError("Mac unreachable — check both on same WiFi")
@@ -269,7 +293,10 @@ class StreamClient(
         timeoutMs: Int,
     ): Socket {
         val sock = Socket()
+        openingSocket = sock
         try {
+            // After openingSocket is set, so that close() ends this attempt one way or the other.
+            if (isClosed) throw IOException("closed")
             sock.tcpNoDelay = true
             network?.bindSocket(sock)
             sock.connect(java.net.InetSocketAddress(dest, port), timeoutMs)
@@ -411,6 +438,7 @@ class StreamClient(
         val responseBuf = ByteArray(5)
         var read = 0
         try {
+            s.soTimeout = HANDSHAKE_TIMEOUT_MS
             while (read < 5) {
                 val r = s.getInputStream().read(responseBuf, read, 5 - read)
                 if (r <= 0) break
@@ -442,21 +470,8 @@ class StreamClient(
         Log.i(TAG, "connectWireless: handshake response status=$status")
         when (status) {
             AuthHandshake.ResponseStatus.OK -> {
-                socket = s
-                inputStream = DataInputStream(java.io.BufferedInputStream(s.getInputStream(), 65536))
-                outputStream = java.io.DataOutputStream(s.getOutputStream())
-                streamCodecIsHevc = true
-                codecNegotiated = false
-                prepareAdvertisements()
-                advertiseAvcOnlyIfNeeded() // MUST precede type 8: type 8 can trigger the server's early protocol finish
-                advertiseDecoderLimits() // Also before type 8, for the same reason
-                advertiseDesktopGeometrySupport() // Likewise
-                advertiseIdentity() // Likewise: the Mac picks this tablet's profile when type 8 lands
-                advertiseFrameMetadataSupport()
-                isConnected = true
-                diagLog("Wireless connected to $connectedHost:$port")
-                onConnectionStatus?.invoke(true)
-                receiveData()
+                startProtocol(s)
+                stream()
             }
             AuthHandshake.ResponseStatus.INVALID_TOKEN -> {
                 try {
@@ -638,7 +653,13 @@ class StreamClient(
                 }
             } catch (e: IOException) {
                 if (isConnected) {
-                    Log.e(TAG, "❌ Read error", e)
+                    sessionEnd =
+                        when {
+                            e is SocketTimeoutException -> SessionEnd.SILENT
+                            e is EOFException || e.message?.contains("reset") == true -> SessionEnd.CLOSED_BY_MAC
+                            else -> SessionEnd.LOST
+                        }
+                    diagLog("Connection ended: $sessionEnd (${e.javaClass.simpleName}: ${e.message})")
                 }
             } finally {
                 disconnect()
@@ -826,14 +847,24 @@ class StreamClient(
         }
     }
 
+    /** Ends the connection and reports it, once: the receive loop and the user may both get here. */
     fun disconnect() {
-        isConnected = false
-        cleanup()
+        if (!close()) return
         onConnectionStatus?.invoke(false)
         Log.d(TAG, "Disconnected")
     }
 
+    /** Ends the connection, or an attempt that is still going on, without reporting it. */
+    fun close(): Boolean {
+        if (!closed.compareAndSet(false, true)) return false
+        isConnected = false
+        cleanup()
+        return true
+    }
+
     private fun cleanup() {
+        // First, because it also frees a write that is stuck on a dead link.
+        runCatching { openingSocket?.close() }
         try {
             outputStream?.close()
             inputStream?.close()
@@ -868,6 +899,10 @@ class StreamClient(
         // costs nothing. Must clear a keyframe at panel resolution and the highest offered bitrate.
         private const val MAX_FRAME_SIZE = 32 * 1024 * 1024 // 32MB
         private const val PAIRING_READ_TIMEOUT_MS = 10_000
+        private const val HANDSHAKE_TIMEOUT_MS = 10_000
+
+        /** The Mac answers a ping every second, so this much silence means the link is dead. */
+        const val SILENCE_TIMEOUT_MS = 12_000
 
         private const val KEYFRAME_REQUEST_INTERVAL_NS = 500_000_000L
         private const val KEYFRAME_STALE_INTERVAL_NS = 1_500_000_000L

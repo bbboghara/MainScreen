@@ -27,6 +27,8 @@ class WirelessTabController(
     private val onConnectRequested: (mac: SavedMac, deviceName: String) -> Unit,
     /** Code pairing (issue #35): open the "enter code" dialog, filled in for a Mac that needs pairing again. */
     private val onCodePairRequested: (prefill: SavedMac?) -> Unit,
+    /** Stop connecting, or stop waiting for a dropped connection to come back. */
+    private val onCancelRequested: () -> Unit,
 ) {
     data class Views(
         val connecting: View,
@@ -44,6 +46,7 @@ class WirelessTabController(
         val permDeniedEnterCodeButton: Button,
         val addEnterCodeButton: Button,
         val retryButton: Button,
+        val cancelButton: Button,
         val openSettingsButton: Button,
         val connectedMacName: TextView,
         val connectedMacIp: TextView,
@@ -73,6 +76,7 @@ class WirelessTabController(
         views.addEnterCodeButton.setOnClickListener { onCodePairRequested(null) }
         views.repairEnterCodeButton.setOnClickListener { onCodePairRequested(current) }
         views.openSettingsButton.setOnClickListener { cameraPerm.openAppSettings() }
+        views.cancelButton.setOnClickListener { onCancelRequested() }
         views.retryButton.setOnClickListener { current?.let { connectTo(it) } ?: show() }
     }
 
@@ -211,6 +215,16 @@ class WirelessTabController(
         current = latest
         showConnecting("Connecting to ${latest.displayName}", latest.addressLabel)
         onConnectRequested(latest, defaultDeviceName(activity))
+    }
+
+    /** The Mac whose connection dropped, as it is saved now; null when there is nothing to go back to. */
+    fun reconnectTarget(): SavedMac? = current?.let { mac -> storage.all().firstOrNull { it.id == mac.id } }
+
+    val currentName: String
+        get() = current?.displayName ?: SavedMac.FALLBACK_NAME
+
+    fun showReconnecting() {
+        showConnecting("Reconnecting to $currentName", "The connection dropped. This goes on until the Mac answers.")
     }
 
     fun onConnectError(error: StreamClient.WirelessConnectError) {

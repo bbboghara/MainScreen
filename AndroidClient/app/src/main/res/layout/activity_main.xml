@@ -528,7 +528,18 @@
                         android:text=""
                         android:textColor="#999999"
                         android:textSize="12sp"
-                        android:gravity="center" />
+                        android:gravity="center"
+                        android:layout_marginBottom="12dp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/wirelessCancelButton"
+                        style="?attr/materialButtonOutlinedStyle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Cancel"
+                        android:textColor="#FFFFFF"
+                        app:strokeColor="#66FFFFFF"
+                        app:cornerRadius="16dp" />
                 </LinearLayout>
 
                 <!-- State 1: First-time -->
