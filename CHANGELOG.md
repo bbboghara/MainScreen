@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Mac: a connection that is not a tablet no longer ends the stream.** The stream now only changes hands once the new tablet has been let in, so port scans, rejected tokens, code pairing and the USB checklist leave it alone (#69, #70).
+- **Mac: low refresh rates no longer leave the Mac without a display.** macOS refuses a 15 Hz virtual display, so the server did not start. The display now runs at 30 Hz or more while the stream keeps the chosen rate.
 - **Mac: Reset Token takes effect at once.** It disconnects the Wi-Fi tablet and refuses the old token without a server restart.
 
 ### Changed

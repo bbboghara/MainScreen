@@ -7,6 +7,7 @@ import CGVirtualDisplayBridge
 class VirtualDisplayManager {
     /// Marks our display, so MonitorDetector can tell it from a real one.
     static let vendorID: UInt32 = 0xEEEE
+    private static let minimumRefreshRate = 30
 
     private var virtualDisplay: CGVirtualDisplay?
     private var displayDescriptor: CGVirtualDisplayDescriptor?
@@ -37,6 +38,10 @@ class VirtualDisplayManager {
     ) throws {
         // Clean up existing display if any
         destroyDisplay()
+
+        // macOS refuses a 15 Hz display, which left the server without one. The
+        // stream still runs at the rate that was chosen; only the display is faster.
+        let refreshRate = max(refreshRate, Self.minimumRefreshRate)
 
         // Physical pixels = 2x logical when HiDPI, 1x otherwise
         let physW = hiDPI ? width * 2 : width
