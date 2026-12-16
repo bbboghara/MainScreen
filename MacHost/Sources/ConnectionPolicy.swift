@@ -1,5 +1,19 @@
 import CoreGraphics
 
+/// How the streaming tablet is connected right now, which without a monitor
+/// need not be the chosen mode.
+enum ClientLink {
+    case usb, wifi, vpn
+
+    var label: String {
+        switch self {
+        case .usb: return "USB"
+        case .wifi: return "Wi‑Fi"
+        case .vpn: return "Wi‑Fi (VPN)"
+        }
+    }
+}
+
 /// What the running server accepts. Normally that is the chosen connection
 /// mode; with the fallback switched on and no monitor attached, a tablet may
 /// be the only way to see this Mac, so both ways in are open. The fallback
@@ -13,6 +27,10 @@ struct ConnectionPolicy: Equatable {
     var usesUSB: Bool { mode == .usb || fallbackActive }
     var acceptsWiFi: Bool { mode == .wireless || fallbackActive }
     var offersPairing: Bool { mode == .wireless }
+
+    var openWays: String {
+        fallbackActive ? "USB and Wi‑Fi" : (mode == .usb ? "USB" : "Wi‑Fi")
+    }
 }
 
 enum MonitorDetector {

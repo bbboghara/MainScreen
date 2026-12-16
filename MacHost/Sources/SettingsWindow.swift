@@ -338,6 +338,10 @@ struct SettingsView: View {
         }
     }
 
+    /// What is open on the running server, or what would be in the chosen mode.
+    private var showsUSBRows: Bool { settings.activePolicy?.usesUSB ?? (settings.connectionMode == .usb) }
+    private var showsWiFiRows: Bool { settings.activePolicy?.acceptsWiFi ?? (settings.connectionMode == .wireless) }
+
     @ViewBuilder
     private var overviewPane: some View {
         // Status
@@ -348,9 +352,13 @@ struct SettingsView: View {
                           color: settings.displayCreated ? .green : .secondary,
                           hint: "The macOS virtual display we render into. Created when you click Start; the tablet streams its pixels.")
                 StatusRow(title: "Client Connected",
-                          status: settings.clientConnected ? "Yes" : "No",
+                          status: settings.clientLink.map { "Over \($0.label)" } ?? "No",
                           color: settings.clientConnected ? .green : .secondary,
-                          hint: "Whether the Android client app currently has an active stream session.")
+                          hint: "Whether the Android client app currently has an active stream session, and how it is connected right now.")
+                StatusRow(title: "Open for",
+                          status: settings.activePolicy?.openWays ?? "Not running",
+                          color: settings.activePolicy != nil ? .green : .secondary,
+                          hint: "The ways a tablet can connect right now. With \"Allow paired tablets over Wi‑Fi when no monitor is connected\" on and no monitor attached, USB and Wi‑Fi are both open, whichever mode is selected.")
                 StatusRow(
                     title: ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26 ? "Screen & System Audio" : "Screen Recording",
                     status: settings.hasScreenRecordingPermission ? "Granted" : "Required",
@@ -368,16 +376,9 @@ struct SettingsView: View {
                               hint: "Which macOS API is currently capturing the virtual display. SCStream is the modern path; CGDisplayStream fallback activates if SCStream fails (e.g. on certain virtual display configs).")
                 }
 
-                if settings.wifiFallbackOpen {
-                    StatusRow(title: "No monitor",
-                              status: "USB and Wi‑Fi open",
-                              color: .green,
-                              hint: "No monitor is connected to this Mac, so already paired tablets may connect over Wi‑Fi as well as USB, whichever mode is selected.")
-                }
-
                 // Mode-aware contextual rows
                 Divider().padding(.vertical, 4)
-                if settings.connectionMode == .usb {
+                if showsUSBRows {
                     StatusRow(title: "ADB installed",
                               status: settings.adbInstalled ? "Installed" : "Missing",
                               color: settings.adbInstalled ? .green : .red,
@@ -393,13 +394,14 @@ struct SettingsView: View {
                     }
                     StatusRow(title: "ADB reverse",
                               status: settings.adbReverseConfigured ? "OK" : "Pending",
-                              color: settings.adbReverseConfigured ? .green : .orange,
+                              color: settings.adbReverseConfigured ? .green : (showsWiFiRows ? .secondary : .orange),
                               hint: "Whether `adb reverse tcp:\(settings.port) tcp:\(settings.port)` is currently configured. The Mac app sets this up automatically when you click Start. Goes green within ~2 seconds after the tablet is plugged in and authorized.")
                     StatusRow(title: "USB device",
                               status: settings.usbDeviceConnected ? "Detected" : "Not detected",
-                              color: settings.usbDeviceConnected ? .green : .red,
+                              color: settings.usbDeviceConnected ? .green : (showsWiFiRows ? .secondary : .red),
                               hint: "An Android device authorized for ADB and visible to your Mac. Plug in via USB-C and tap Allow on the device's USB debugging prompt.")
-                } else {
+                }
+                if showsWiFiRows {
                     StatusRow(title: "WiFi",
                               status: settings.wifiConnected ? "Connected" : "Disconnected",
                               color: settings.wifiConnected ? .green : .red,
@@ -557,9 +559,8 @@ struct SettingsView: View {
                         VStack(alignment: .leading, spacing: 1) {
                             Text("Side Screen")
                                 .font(.system(size: 11, weight: .medium))
-                            Text(settings.clientConnected
-                                 ? "Streaming to a tablet"
-                                 : (settings.isRunning ? "Waiting for a tablet" : "Not running"))
+                            Text(settings.clientLink.map { "Streaming to a tablet over \($0.label)" }
+                                 ?? (settings.isRunning ? "Waiting for a tablet" : "Not running"))
                                 .font(.system(size: 9))
                                 .foregroundColor(.secondary)
                         }
@@ -585,7 +586,9 @@ struct SettingsView: View {
                         RoundedRectangle(cornerRadius: 6)
                             .fill(Color.primary.opacity(0.04))
                     )
-                    Text("The display takes one connection, USB or Wi‑Fi; changing it disconnects the tablet.")
+                    Text(settings.activePolicy?.fallbackActive == true
+                         ? "No monitor is connected, so USB and Wi‑Fi are both open now, whichever is selected. The selection applies once a monitor is connected; Wi‑Fi also shows the pairing code. Changing it disconnects the tablet."
+                         : "The display takes one connection, USB or Wi‑Fi; changing it disconnects the tablet.")
                         .font(.system(size: 10))
                         .foregroundColor(.secondary.opacity(0.7))
                         .fixedSize(horizontal: false, vertical: true)
@@ -1797,10 +1800,12 @@ class DisplaySettings: ObservableObject {
     }
 
     // Runtime state (not persisted)
-    /// The server is running with both ways in open because of wifiWithoutMonitor.
-    @Published var wifiFallbackOpen = false
+    /// What the running server accepts; nil while it is stopped.
+    @Published var activePolicy: ConnectionPolicy?
     @Published var displayCreated = false
-    @Published var clientConnected = false
+    /// How the streaming tablet is connected; nil when none is.
+    @Published var clientLink: ClientLink?
+    var clientConnected: Bool { clientLink != nil }
     /// Device name of the wireless client currently streaming (nil when none).
     /// WirelessSection reads this to show a "Connected" badge on the matching row.
     @Published var currentWirelessDevice: String?

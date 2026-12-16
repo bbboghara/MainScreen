@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import os
 import XCTest
 @testable import SideScreen
 
@@ -84,6 +85,21 @@ final class StreamingServerAdmissionTests: XCTestCase {
         try await eventually("Wi-Fi was replaced") { wifi.isClosed }
     }
 
+    func testReportsHowTheTabletIsConnected() async throws {
+        let host = try lanHost()
+        let (server, port) = try await makeServer()
+        defer { server.stop() }
+        let links = OSAllocatedUnfairLock<[ClientLink]>(initialState: [])
+        server.onClientConnected = { link in links.withLock { $0.append(link) } }
+
+        let usb = Client(host: "127.0.0.1", port: port)
+        usb.send(Data([8]))
+        try await eventually("USB is reported") { links.withLock { $0 } == [.usb] }
+        let wifi = Client(host: host, port: port)
+        wifi.send(wifiHello(token))
+        try await eventually("Wi-Fi is reported") { links.withLock { $0 } == [.usb, .wifi] }
+    }
+
     func testRejectedAndSilentPeersLeaveTheStreamAlone() async throws {
         let host = try lanHost()
         let (server, port) = try await makeServer()
@@ -129,7 +145,7 @@ final class StreamingServerAdmissionTests: XCTestCase {
         let (server, port) = try await makeServer()
         defer { server.stop() }
         var connects = 0
-        server.onClientConnected = { connects += 1 }
+        server.onClientConnected = { _ in connects += 1 }
 
         let legacy = Client(host: "127.0.0.1", port: port)
         try await settle()

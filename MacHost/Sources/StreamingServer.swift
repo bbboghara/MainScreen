@@ -195,7 +195,7 @@ class StreamingServer {
     /// How long a USB peer may stay silent before it counts as an app too old
     /// to announce itself. The tablet's reachability probe hangs up well before.
     private static let silentClientGrace: DispatchTimeInterval = .seconds(1)
-    var onClientConnected: (() -> Void)?
+    var onClientConnected: ((ClientLink) -> Void)?
     var onClientDisconnected: (() -> Void)?
     /// Fired once per connection during protocol startup, BEFORE the display
     /// config is sent, for every outcome (.hevc or .h264) — so the capture
@@ -538,6 +538,11 @@ class StreamingServer {
         return LANAddressResolver.vpnIPv4s().contains(host.addressString)
     }
 
+    private static func link(of conn: NWConnection) -> ClientLink {
+        if conn.endpoint.isLoopback { return .usb }
+        return isOverVPN(conn) ? .vpn : .wifi
+    }
+
     private func onConnectionReady(_ conn: NWConnection) {
         if conn.endpoint.isLoopback {
             debugLog("Client connected via loopback (USB) — skipping auth")
@@ -598,7 +603,7 @@ class StreamingServer {
         sendDisplaySize()
         connectionReady = true
         debugLog("Connection ready for frames (metadata=\(clientSupportsFrameMetadata ? "on" : "off"), codec=\(codec))")
-        onClientConnected?()
+        onClientConnected?(Self.link(of: conn))
     }
 
     private func runAuthHandshake(connection conn: NWConnection) {

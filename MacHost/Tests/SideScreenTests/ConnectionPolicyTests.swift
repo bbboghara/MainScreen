@@ -26,6 +26,12 @@ final class ConnectionPolicyTests: XCTestCase {
         XCTAssertFalse(policy(.usb, on: true, monitor: false).offersPairing, "the fallback never offers a pairing code")
     }
 
+    func testOpenWaysNameWhatIsOpenNotWhatIsSelected() {
+        XCTAssertEqual(policy(.usb, on: true, monitor: false).openWays, "USB and Wi‑Fi")
+        XCTAssertEqual(policy(.usb, on: true, monitor: true).openWays, "USB")
+        XCTAssertEqual(policy(.wireless, on: false, monitor: false).openWays, "Wi‑Fi")
+    }
+
     func testOwnVirtualDisplayIsNotAMonitor() {
         XCTAssertFalse(MonitorDetector.hasMonitor(vendorIDs: []))
         XCTAssertFalse(MonitorDetector.hasMonitor(vendorIDs: [VirtualDisplayManager.vendorID]))

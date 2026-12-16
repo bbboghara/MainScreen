@@ -211,8 +211,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// tablet that is already streaming stays: closing only stops new ones.
     @MainActor
     private func applyWiFiAccess(_ policy: ConnectionPolicy) {
-        let open = settings.isRunning && policy.fallbackActive
-        if settings.wifiFallbackOpen != open { settings.wifiFallbackOpen = open }
+        let active = settings.isRunning ? policy : nil
+        if settings.activePolicy != active { settings.activePolicy = active }
 
         guard settings.isRunning, let server = streamingServer,
               (server.expectedAuthToken != nil) != policy.acceptsWiFi else { return }
@@ -656,11 +656,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 Task { @MainActor in await self.prepareProfile(key: key, name: name) }
                 return false
             }
-            streamingServer?.onClientConnected = { [weak self] in
+            streamingServer?.onClientConnected = { [weak self] link in
                 guard let self = self else { return }
                 self.screenCapture?.requestKeyframeOrReplayCachedFrame(force: true)
                 Task { @MainActor in
-                    self.settings.clientConnected = true
+                    self.settings.clientLink = link
                 }
             }
             // Runs synchronously on the server's network queue BEFORE the
@@ -688,7 +688,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             streamingServer?.onClientDisconnected = { [weak self] in
                 guard let self = self else { return }
                 Task { @MainActor in
-                    self.settings.clientConnected = false
+                    self.settings.clientLink = nil
                     self.closeActiveProfile()
                     // Final lastConnected snapshot at the disconnect moment, then
                     // freeze (currentWirelessDevice = nil stops the rolling update
@@ -948,9 +948,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         currentWirelessDevice = nil
 
         settings.isRunning = false
-        settings.wifiFallbackOpen = false
+        settings.activePolicy = nil
         settings.displayCreated = false
-        settings.clientConnected = false
+        settings.clientLink = nil
         settings.currentWirelessDevice = nil
         settings.currentFPS = 0
         settings.currentBitrate = 0
@@ -1381,11 +1381,12 @@ extension AppDelegate: NSMenuDelegate {
         // Live status line (not clickable)
         let statusTitle: String
         if settings.isRunning {
-            if settings.clientConnected {
+            if let link = settings.clientLink {
                 let device = settings.currentWirelessDevice ?? "tablet"
-                statusTitle = "🟢 Connected — \(device)"
+                statusTitle = "🟢 Connected over \(link.label) — \(device)"
             } else {
-                statusTitle = "🟡 Waiting for tablet on port \(settings.port)"
+                let ways = settings.activePolicy.map { " over \($0.openWays)" } ?? ""
+                statusTitle = "🟡 Waiting for tablet\(ways) on port \(settings.port)"
             }
         } else {
             statusTitle = "⚪️ Server stopped"
