@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Mac: Reset Token takes effect at once.** It disconnects the Wi-Fi tablet and refuses the old token without a server restart.
 - **Android: reconnects by itself.** When the connection drops or the Mac restarts, the tablet keeps trying until the Mac answers, over USB and Wi-Fi. A link that went dead without notice is noticed after 12 seconds. Disconnect and Cancel stop it. Based on #133 by nnfldn.
 - **Android: the settings panel shows how the tablet is connected:** USB, Wi-Fi or Wi-Fi through a VPN.
+- **A mouse or touchpad on the tablet works on the Mac:** the wheel scrolls, the pointer moves without a click, the right and middle buttons click, and dragging with the left button selects and moves things instead of scrolling. Needs the new version on both sides.
 - **Android: more than one saved Mac.** The Wireless tab lists every Mac the tablet is paired with, each with Connect, Rename and Delete. A Mac that sends no name asks for one.
 
 ### Changed

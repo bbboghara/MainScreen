@@ -17,6 +17,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
@@ -95,6 +96,9 @@ class MainActivity : AppCompatActivity() {
 
     /** Whether a cable to a computer was there when the connection was made. */
     private var connectedWithCable = false
+
+    /** A mouse button went down on the picture and is still held. */
+    private var mouseHeld = false
 
     // Bringing back a dropped connection. UI thread only.
     private val reconnectPolicy = ReconnectPolicy()
@@ -398,16 +402,8 @@ class MainActivity : AppCompatActivity() {
             binding.textureView.surfaceTexture?.let { currentTextureSurface = Surface(it) }
         }
 
-        binding.surfaceView.setOnTouchListener { view, event ->
-            typing.onStreamTouch(event)
-            handleTouch(view, event)
-            true
-        }
-        binding.textureView.setOnTouchListener { view, event ->
-            typing.onStreamTouch(event)
-            handleTouch(view, event)
-            true
-        }
+        listenForInput(binding.surfaceView)
+        listenForInput(binding.textureView)
     }
 
     private fun setupUI() {
@@ -1698,6 +1694,61 @@ class MainActivity : AppCompatActivity() {
         } catch (e: Exception) {
             log("⚠️ Cleanup error: ${e.message}")
         }
+    }
+
+    private fun listenForInput(picture: View) {
+        picture.setOnTouchListener { view, event ->
+            typing.onStreamTouch(event)
+            if (!handleMouse(view, event)) handleTouch(view, event)
+            true
+        }
+        // A mouse's movement without a button, and its wheel, are not touches.
+        picture.setOnHoverListener { view, event -> handleMouse(view, event) }
+        picture.setOnGenericMotionListener { view, event -> handleMouse(view, event) }
+    }
+
+    /** @return false if this is not a mouse, or the Mac only knows touches */
+    private fun handleMouse(
+        view: View,
+        event: MotionEvent,
+    ): Boolean {
+        val client = streamClient ?: return false
+        if (!client.macTakesMouse || !event.isFromSource(InputDevice.SOURCE_MOUSE)) return false
+
+        when (event.actionMasked) {
+            // Two fingers on a touchpad arrive as a touch without a button; they scroll as touches do.
+            MotionEvent.ACTION_DOWN -> {
+                mouseHeld = event.buttonState and MouseWire.BUTTONS != 0
+                if (!mouseHeld) return false
+            }
+
+            MotionEvent.ACTION_MOVE, MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP -> {
+                if (!mouseHeld) return false
+            }
+
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (!mouseHeld) return false
+                mouseHeld = false
+            }
+
+            // Also sent when a button goes down, with nothing new in it.
+            MotionEvent.ACTION_HOVER_EXIT -> {
+                return true
+            }
+        }
+
+        val x = event.x / view.width
+        val y = event.y / view.height
+        val scrolls = event.actionMasked == MotionEvent.ACTION_SCROLL
+        client.sendMouse(
+            x = if (displayFlipHorizontal) 1f - x else x,
+            y = if (displayFlipVertical) 1f - y else y,
+            // Not for a press on a button of this app that lies over the picture.
+            buttons = if (mouseHeld) event.buttonState else 0,
+            wheelX = if (scrolls) event.getAxisValue(MotionEvent.AXIS_HSCROLL) else 0f,
+            wheelY = if (scrolls) event.getAxisValue(MotionEvent.AXIS_VSCROLL) else 0f,
+        )
+        return true
     }
 
     private fun handleTouch(
