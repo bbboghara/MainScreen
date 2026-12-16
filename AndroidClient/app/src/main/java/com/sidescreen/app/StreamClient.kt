@@ -211,9 +211,10 @@ class StreamClient(
         advertiseDesktopGeometrySupport() // Likewise
         advertiseIdentity() // Likewise: the Mac picks this tablet's profile when type 8 lands
         advertiseFrameMetadataSupport()
-        // Macs that predate these two skip the bytes.
+        // Macs that predate these skip the bytes.
         outputStream?.writeByte(TypingWire.MESSAGE_REQUEST)
         outputStream?.writeByte(MouseWire.MESSAGE_SUPPORT)
+        outputStream?.writeByte(LinkProbe.MESSAGE_SUPPORT)
     }
 
     /** Reports the connection and receives until it ends. */
@@ -806,6 +807,8 @@ class StreamClient(
                         MouseWire.MESSAGE_SUPPORT -> {
                             macTakesMouse = true
                         }
+
+                        LinkProbe.MESSAGE_PROBE -> sendInput(LinkProbe.answer(input.readLong()))
 
                         MESSAGE_REPLACED -> {
                             sessionEnd = SessionEnd.REPLACED
