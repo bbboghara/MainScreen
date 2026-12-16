@@ -21,21 +21,22 @@
 ---
 
 <div align="center">
-  <img src="resources/screenshots/hero_screenshot.jpeg" alt="A Mac and an Android tablet used as its display" width="800"/>
+  <img src="resources/screenshots/main_screen.png" alt="The tablet showing the Mac's screen, with the keyboard and settings buttons in the corner" width="800"/>
 </div>
 
 ---
 
 ## About
 
-Main Screen makes an Android tablet the primary or secondary display of a Mac, over a USB-C cable or over the network. It can be the only screen of a Mac without a monitor, such as a Mac mini, or an extra one beside your monitor.
+Main Screen makes an Android tablet the primary or secondary display of a Mac, over a USB-C cable or over the network. It can be the only screen of a Mac without a monitor, such as a Mac mini, or an extra one beside your monitor. Together with [Tailscale](https://tailscale.com) it also works as a remote desktop, so you can use the Mac from somewhere else.
 
 What it adds to Side Screen:
 
 - **Works without a monitor.** Paired tablets can connect over Wi-Fi when the Mac has no other screen, and the tablet reconnects by itself.
 - **Typing from the tablet.** The tablet's keyboard types on the Mac, with a row for ⌘, ⌥, ⌃, arrows and function keys.
 - **Encrypted network connections.** Video, touch and typing are encrypted when both apps support it. The pairing key is not sent when connecting.
-- **Several saved Macs** on one tablet, also reachable through a VPN such as Tailscale.
+- **Remote desktop over Tailscale.** See, touch and type on the Mac when you are away from it.
+- **Several saved Macs** on one tablet, each with its own Connect button.
 - **A log that survives restarts** and says why USB is not connecting.
 
 <p align="right"><a href="#readme-top">↑ Back to top</a></p>
@@ -48,25 +49,29 @@ What it adds to Side Screen:
 
 Two ways to connect, same picture quality. **USB-C** plugs in the cable for the lowest possible latency — adb-reverse port forwarding is set up automatically. **Wireless** lets you scan a QR code from the Mac once and the tablet auto-reconnects on every future launch over WiFi (5 GHz strongly recommended). Pairing gives the tablet a key made on your Mac; reset it any time to revoke access.
 
+### Remote Desktop with Tailscale
+
+Put the Mac and the tablet on the same [Tailscale](https://tailscale.com) network (or another VPN that connects the two) and the tablet can reach the Mac from another place, with the picture, touch and typing. You don't need to open a port on your router. See [how to set it up](#remote-desktop-with-tailscale-1).
+
 ### Virtual Display
 
 Create a true virtual display on your Mac. Drag windows to your tablet like a real monitor — not mirroring, but extending.
-
-<div align="center">
-  <img src="resources/screenshots/feature_virtual_display.png" alt="Virtual Display in macOS Display Preferences" width="600"/>
-</div>
 
 ### Ultra-Low Latency
 
 Hardware-accelerated H.265 encoding on Mac and decoding on Android. Async pipeline architecture delivers frames in under 30ms.
 
-<div align="center">
-  <img src="resources/screenshots/android_performance.png" alt="Low Latency Streaming with Stats Overlay" width="700"/>
-</div>
-
 ### Touch Support
 
 Use your tablet's touchscreen to interact with macOS. Touch prediction compensates for network latency, making taps and drags feel natural.
+
+### Typing from the Tablet
+
+Tap the keyboard button to type on the Mac with the tablet's on-screen keyboard. A row above it holds the Mac keys: esc, tab, ⌃, ⌥, ⌘, ⇧, arrows and function keys. A keyboard connected to the tablet works too.
+
+<div align="center">
+  <img src="resources/screenshots/tablet_typing.png" alt="Tablet app: on-screen keyboard with the row of Mac keys" width="700"/>
+</div>
 
 ### HiDPI (Retina) Support
 
@@ -81,11 +86,9 @@ Enable Gaming Boost for optimized settings: 1 Gbps bitrate, ultra-low latency en
 Configure resolution (up to 4K/8K), frame rate (30–120 FPS), bitrate (20–5000 Mbps), and quality presets from the Mac app.
 
 <div align="center">
-  <img src="resources/screenshots/mac_settings_1.png" alt="macOS Settings — Display & FPS" height="500"/>
+  <img src="resources/screenshots/mac_overview.png" alt="Mac app: Overview page" height="400"/>
   &nbsp;&nbsp;
-  <img src="resources/screenshots/mac_settings_2.png" alt="macOS Settings — Streaming & Status" height="500"/>
-  &nbsp;&nbsp;
-  <img src="resources/screenshots/android_settings.png" alt="Android — Connection Screen" height="500"/>
+  <img src="resources/screenshots/tablet_start.png" alt="Tablet app: start screen" height="400"/>
 </div>
 
 ### Headless / portable Mac
@@ -156,6 +159,14 @@ cd AndroidClient && ./gradlew assembleDebug
 Wireless mode needs both devices on the same WiFi network, or on the same VPN. **5 GHz is strongly recommended** — 2.4 GHz can introduce noticeable jitter on dynamic content. If you need to revoke access, click **Reset Token (forget all)** on the Mac and re-pair each tablet.
 
 USB mode remains the lowest-latency option for drawing or fast-paced gaming. Wireless adds 10–50 ms depending on WiFi quality.
+
+### Remote desktop with Tailscale
+
+1. Install Tailscale on the Mac and on the tablet, and sign in to the same Tailscale network on both
+2. With Tailscale on, pair the tablet once by QR code, as in wireless mode. The code includes the Mac's Tailscale address. If you paired before you installed Tailscale, scan the code again
+3. Away from home, turn on Tailscale on the tablet, open **Main Screen** and tap **Connect** next to your Mac
+
+The Mac has to be awake, logged in and running Main Screen in **Wireless** mode, so turn on the settings under *Headless mode* below. A Mac without a monitor can also stay in USB mode with **Allow paired tablets over Wi-Fi when no monitor is connected** turned on. How smooth it feels depends on both internet connections. Sound and file transfer are not included.
 
 ### Headless mode (no Mac interaction)
 
