@@ -18,12 +18,19 @@ struct ProfileSettings: Codable, Equatable {
     /// Display origin in the arrangement; nil until one was saved.
     var positionX: Int?
     var positionY: Int?
+    /// Nil in profiles from before wireless had its own.
+    var usbAuto: Bool?
+    var wireless: StreamQuality?
+
+    var wirelessQuality: StreamQuality {
+        wireless ?? .wirelessDefault(refreshRate: refreshRate, quality: quality)
+    }
 
     /// Everything the virtual display and its capture are built from. A change
     /// here needs both rebuilt; everything else applies live. Gaming Boost is
     /// in because it pins the capture rate to 120.
     var displayShape: DisplayShape {
-        DisplayShape(resolution: resolution, refreshRate: refreshRate, hiDPI: hiDPI, rotation: rotation, gamingBoost: gamingBoost)
+        DisplayShape(resolution: resolution, refreshRate: max(refreshRate, wirelessQuality.refreshRate), hiDPI: hiDPI, rotation: rotation, gamingBoost: gamingBoost)
     }
 
     struct DisplayShape: Equatable {

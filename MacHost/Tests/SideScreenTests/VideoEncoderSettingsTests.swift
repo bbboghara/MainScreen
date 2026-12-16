@@ -62,7 +62,7 @@ final class VideoEncoderSettingsTests: XCTestCase {
 
         // A slider drag: many steps, a few quality changes, from another thread.
         for step in 0..<200 {
-            encoder.updateSettings(bitrateMbps: 1000 + step * 20, quality: step % 50 == 49 ? "medium" : "high", gamingBoost: false)
+            encoder.updateSettings(bitrateMbps: 1000 + step * 20, quality: step % 50 == 49 ? "medium" : "high", gamingBoost: false, frameRate: 120)
             usleep(500)
         }
 
@@ -87,24 +87,70 @@ final class VideoEncoderSettingsTests: XCTestCase {
         let encoder = try makeEncoder()
         let start = Date()
         for step in 0..<1000 {
-            encoder.updateSettings(bitrateMbps: 100 + step, quality: "high", gamingBoost: false)
+            encoder.updateSettings(bitrateMbps: 100 + step, quality: "high", gamingBoost: false, frameRate: 120)
         }
         XCTAssertLessThan(Date().timeIntervalSince(start), 0.5)
+    }
+
+    /// The setting had no effect at all: the encoder put out the same at any value.
+    func testTheBitrateIsKept() throws {
+        try requireHardwareEncoder()
+        func mbps(limit: Int, loweredFrom first: Int? = nil) -> Double {
+            let encoder = VideoEncoder(width: 1280, height: 800, bitrateMbps: first ?? limit, quality: "high", frameRate: 60)
+            let bytes = OutputCounter()
+            var frame = 0
+            func run(_ count: Int) {
+                for _ in 0..<count {
+                    encoder.encode(pixelBuffer: noise(seed: UInt32(frame)), presentationTimeStamp: CMTime(value: CMTimeValue(frame), timescale: 60))
+                    frame += 1
+                    usleep(8_000)
+                }
+                usleep(300_000)
+            }
+            if first != nil {
+                run(60)
+                encoder.updateSettings(bitrateMbps: limit, quality: "high", gamingBoost: false, frameRate: 60)
+                run(30)
+            }
+            encoder.onEncodedFrame = { data, _, _ in bytes.add(data.count) }
+            run(180)
+            return Double(bytes.value) * 8 / 3 / 1_000_000
+        }
+        XCTAssertLessThan(mbps(limit: 10), 15)
+        XCTAssertLessThan(mbps(limit: 10, loweredFrom: 100), 15)
+        XCTAssertGreaterThan(mbps(limit: 60), 25)
+    }
+
+    private func noise(seed: UInt32) -> CVPixelBuffer {
+        var buffer: CVPixelBuffer?
+        CVPixelBufferCreate(
+            nil, 1280, 800, kCVPixelFormatType_32BGRA,
+            [kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any]] as CFDictionary, &buffer)
+        CVPixelBufferLockBaseAddress(buffer!, [])
+        let row = CVPixelBufferGetBytesPerRow(buffer!) / 4
+        let pixels = CVPixelBufferGetBaseAddress(buffer!)!.assumingMemoryBound(to: UInt32.self)
+        for y in 0..<800 {
+            for x in 0..<1280 {
+                let cell = (UInt32(x) &+ seed &* 9) / 4 &* 73_856_093 ^ (UInt32(y) &+ seed &* 5) / 4 &* 19_349_663
+                pixels[y * row + x] = cell &* 2_654_435_761 | 0xFF00_0000
+            }
+        }
+        CVPixelBufferUnlockBaseAddress(buffer!, [])
+        return buffer!
     }
 
     // MARK: - Average bitrate value
 
     func testBitrateIsCappedAtWhatVideoToolboxAccepts() {
         // 5000 Mbps (slider maximum) used to wrap to 705 Mbps; 2148-4294 were rejected.
-        XCTAssertEqual(VideoEncoder.averageBitRateBps(bitrateMbps: 5000, gamingBoost: false), Int(Int32.max))
-        XCTAssertEqual(VideoEncoder.averageBitRateBps(bitrateMbps: 3000, gamingBoost: false), Int(Int32.max))
-        XCTAssertEqual(VideoEncoder.averageBitRateBps(bitrateMbps: 2147, gamingBoost: false), 2_147_000_000)
+        XCTAssertEqual(VideoEncoder.averageBitRateBps(bitrateMbps: 5000), Int(Int32.max))
+        XCTAssertEqual(VideoEncoder.averageBitRateBps(bitrateMbps: 3000), Int(Int32.max))
+        XCTAssertEqual(VideoEncoder.averageBitRateBps(bitrateMbps: 2147), 2_147_000_000)
     }
 
     func testBitrateBelowTheCapIsUnchanged() {
-        XCTAssertEqual(VideoEncoder.averageBitRateBps(bitrateMbps: 1540, gamingBoost: false), 1_540_000_000)
-        XCTAssertEqual(VideoEncoder.averageBitRateBps(bitrateMbps: 20, gamingBoost: false), 60_000_000)
-        XCTAssertEqual(VideoEncoder.averageBitRateBps(bitrateMbps: 50, gamingBoost: true), 50_000_000)
+        XCTAssertEqual(VideoEncoder.averageBitRateBps(bitrateMbps: 1540), 1_540_000_000)
+        XCTAssertEqual(VideoEncoder.averageBitRateBps(bitrateMbps: 5), 5_000_000, "a slow link gets what was set")
     }
 }
 
@@ -115,6 +161,10 @@ private final class OutputCounter: @unchecked Sendable {
     var value: Int {
         lock.lock(); defer { lock.unlock() }
         return count
+    }
+
+    func add(_ amount: Int) {
+        lock.lock(); count += amount; lock.unlock()
     }
 
     func increment() {

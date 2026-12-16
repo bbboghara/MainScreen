@@ -8,6 +8,7 @@ class VideoEncoder {
         var bitrateMbps: Int
         var quality: String
         var gamingBoost: Bool
+        var frameRate: Int
     }
 
     private struct EncoderState {
@@ -38,7 +39,7 @@ class VideoEncoder {
         self.width = width
         self.height = height
         self.codec = codec
-        self.bitrateMbps = gamingBoost ? 50 : bitrateMbps
+        self.bitrateMbps = bitrateMbps
         self.quality = gamingBoost ? "ultralow" : quality
         self.gamingBoost = gamingBoost
         self.frameRate = frameRate
@@ -49,11 +50,12 @@ class VideoEncoder {
     /// once: the change runs on `sessionQueue`, between frames. While one is
     /// queued, later calls only replace it, so dragging the bitrate slider
     /// applies the latest value instead of every step.
-    func updateSettings(bitrateMbps: Int, quality: String, gamingBoost: Bool) {
+    func updateSettings(bitrateMbps: Int, quality: String, gamingBoost: Bool, frameRate: Int) {
         let settings = Settings(
-            bitrateMbps: gamingBoost ? 50 : bitrateMbps,
+            bitrateMbps: bitrateMbps,
             quality: gamingBoost ? "ultralow" : quality,
-            gamingBoost: gamingBoost
+            gamingBoost: gamingBoost,
+            frameRate: frameRate
         )
         let alreadyQueued = stateLock.withLock { state -> Bool in
             let queued = state.pendingSettings != nil
@@ -66,25 +68,30 @@ class VideoEncoder {
         }
     }
 
-    /// Runs on `sessionQueue`. A bitrate-only change updates the live session,
-    /// so the stream continues without a gap or a forced keyframe. A quality
-    /// or Gaming Boost change rebuilds the session as before.
+    /// Runs on `sessionQueue`. A lower bitrate or another frame rate updates the
+    /// live session, so the stream continues without a gap or a forced keyframe.
+    /// A higher bitrate rebuilds it, like a quality or Gaming Boost change: once
+    /// held back, a session does not use a limit that is raised again.
     private func applyPendingSettings() {
         guard let settings = stateLock.withLock({ state -> Settings? in
             defer { state.pendingSettings = nil }
             return state.pendingSettings
         }) else { return }
 
-        let current = Settings(bitrateMbps: bitrateMbps, quality: quality, gamingBoost: gamingBoost)
+        let current = Settings(bitrateMbps: bitrateMbps, quality: quality, gamingBoost: gamingBoost, frameRate: frameRate)
         guard settings != current else { return }
 
         bitrateMbps = settings.bitrateMbps
         quality = settings.quality
         gamingBoost = settings.gamingBoost
+        frameRate = settings.frameRate
 
-        let onlyBitrateChanged = settings.quality == current.quality && settings.gamingBoost == current.gamingBoost
-        if onlyBitrateChanged, let session = compressionSession, setAverageBitRate(on: session) == noErr {
-            debugLog("VideoToolbox bitrate updated live (\(bitrateMbps)Mbps)")
+        let canStayLive = settings.quality == current.quality && settings.gamingBoost == current.gamingBoost
+            && settings.bitrateMbps <= current.bitrateMbps
+            && Self.keyframeInterval(bitrateMbps: settings.bitrateMbps) == Self.keyframeInterval(bitrateMbps: current.bitrateMbps)
+        if canStayLive, let session = compressionSession, setBitrate(on: session) == noErr {
+            VTSessionSetProperty(session, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: frameRate as CFNumber)
+            debugLog("VideoToolbox updated live (\(bitrateMbps)Mbps, \(frameRate)fps)")
             return
         }
 
@@ -97,11 +104,21 @@ class VideoEncoder {
         setupCompressionSession()
     }
 
+    /// The average alone changes nothing: next to the quality value, the encoder
+    /// puts out the same at 5 and at 1000 Mbps. Only DataRateLimits holds it.
     @discardableResult
-    private func setAverageBitRate(on session: VTCompressionSession) -> OSStatus {
-        let bitrateBps = Self.averageBitRateBps(bitrateMbps: bitrateMbps, gamingBoost: gamingBoost)
-        return VTSessionSetProperty(session, key: kVTCompressionPropertyKey_AverageBitRate, value: bitrateBps as CFNumber)
+    private func setBitrate(on session: VTCompressionSession) -> OSStatus {
+        let bitrateBps = Self.averageBitRateBps(bitrateMbps: bitrateMbps)
+        let status = VTSessionSetProperty(session, key: kVTCompressionPropertyKey_AverageBitRate, value: bitrateBps as CFNumber)
+        guard status == noErr else { return status }
+        let seconds = 0.5
+        let limit = [Double(bitrateBps) / 8 * seconds, seconds] as CFArray
+        return VTSessionSetProperty(session, key: kVTCompressionPropertyKey_DataRateLimits, value: limit)
     }
+
+    /// Seconds between whole pictures. They are large, so a slow link gets them
+    /// less often; a tablet that needs one asks for it.
+    static func keyframeInterval(bitrateMbps: Int) -> Int { bitrateMbps < 100 ? 5 : 1 }
 
     /// Bits per second for kVTCompressionPropertyKey_AverageBitRate.
     ///
@@ -109,12 +126,8 @@ class VideoEncoder {
     /// (about 2147 Mbps) it rejects the value (-12900) up to 4294 Mbps, and
     /// wraps it beyond that (5000 Mbps is stored as 705 Mbps). The slider
     /// goes to 5000, so cap at the largest value it accepts.
-    static func averageBitRateBps(bitrateMbps: Int, gamingBoost: Bool) -> Int {
-        // Dynamic bitrate - remove strict rate limiting for smoother streaming
-        // All-intra needs higher bitrate for text sharpness
-        // USB-C supports 5Gbps, so 80-100Mbps is fine
-        let effectiveBitrate = gamingBoost ? bitrateMbps : max(bitrateMbps, 60)
-        return min(effectiveBitrate * 1_000_000, Int(Int32.max))
+    static func averageBitRateBps(bitrateMbps: Int) -> Int {
+        min(bitrateMbps * 1_000_000, Int(Int32.max))
     }
 
     private func setupCompressionSession() {
@@ -151,20 +164,20 @@ class VideoEncoder {
             : kVTProfileLevel_H264_Main_AutoLevel
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_ProfileLevel, value: profile)
 
-        setAverageBitRate(on: session)
-        // Removed DataRateLimits - was causing bursty traffic and buffer stalls
+        setBitrate(on: session)
 
         // Frame rate settings
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: frameRate as CFNumber)
 
-        // Short-GOP IPP: 1 keyframe per second, P-frames in between.
+        // Short-GOP IPP: 1 keyframe per second on a fast link, P-frames in between.
+        let keyframeInterval = Self.keyframeInterval(bitrateMbps: bitrateMbps)
         // All-intra (every frame keyframe) was producing 3-5x more data than needed,
         // saturating tablet decode/compose pipeline at high panel resolutions and
         // starving Mac WindowServer with encoder load. Short-GOP IPP gives 99% of
         // the resilience (frame loss recovery within 1 second) at a fraction of
         // the per-frame cost. TCP over USB-C rarely drops, so 1s GOP is safe.
-        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: frameRate as CFNumber)
-        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, value: 1.0 as CFNumber)
+        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: frameRate * keyframeInterval as CFNumber)
+        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, value: keyframeInterval as CFNumber)
 
         // Critical for low latency - NO frame reordering (no B-frames)
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)

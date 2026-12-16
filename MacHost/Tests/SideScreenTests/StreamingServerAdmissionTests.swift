@@ -165,6 +165,29 @@ final class StreamingServerAdmissionTests: XCTestCase {
         XCTAssertEqual(admitted.withLock { $0 }, 1)
     }
 
+    func testTheLinkIsMeasuredOnlyWithATabletThatAnswers() async throws {
+        let (server, port) = try await makeServer()
+        defer { server.stop() }
+        let old = Client(host: "127.0.0.1", port: port)
+        old.send(Data([8]))
+        try await eventually("display config") { !old.received.isEmpty }
+        try await settle()
+        let sizeBefore = old.received.count
+        try await settle()
+        XCTAssertEqual(old.received.count, sizeBefore, "an older tablet would not know the message")
+        XCTAssertNil(server.linkMeter.sample(at: StreamingServer.clock()))
+
+        let tablet = Client(host: "127.0.0.1", port: port)
+        tablet.send(Data([8, 32]))
+        let mark = Data([33, 0, 0, 0, 0, 0, 0])
+        try await eventually("a probe") {
+            tablet.received.range(of: mark).map { tablet.received.endIndex - $0.upperBound >= 2 } ?? false
+        }
+        let start = try XCTUnwrap(tablet.received.range(of: mark)).lowerBound
+        tablet.send(Data(tablet.received[start...].prefix(9)))
+        try await eventually("its delay") { server.linkMeter.sample(at: StreamingServer.clock()) != nil }
+    }
+
     func testATouchFarOffTheScreenIsBroughtBack() async throws {
         let (server, port) = try await makeServer()
         defer { server.stop() }

@@ -109,6 +109,21 @@ final class DeviceProfileStoreTests: XCTestCase {
         a.hiDPI = true
         XCTAssertNotEqual(a.displayShape, settings(x: 0).displayShape)
     }
+
+    func testAProfileFromBeforeWirelessHadItsOwnQuality() throws {
+        let old = Data("""
+        {"resolution":"1920x1200","refreshRate":120,"hiDPI":false,"rotation":0,"flipHorizontal":false,
+        "flipVertical":false,"bitrate":1000,"quality":"low","gamingBoost":false,"touchEnabled":true}
+        """.utf8)
+        let profile = try JSONDecoder().decode(ProfileSettings.self, from: old)
+        XCTAssertEqual(profile.bitrate, 1000, "the cable keeps what was chosen")
+        XCTAssertEqual(profile.wirelessQuality, StreamQuality(auto: true, bitrate: 20, refreshRate: 60, quality: "low"))
+        XCTAssertEqual(profile.displayShape.refreshRate, 120)
+
+        var changed = profile
+        changed.wireless = StreamQuality(auto: false, bitrate: 5, refreshRate: 30, quality: "low")
+        XCTAssertEqual(changed.displayShape, profile.displayShape, "the display stays as it is")
+    }
 }
 
 /// The server holds a tablet's stream until the host has applied its profile.
