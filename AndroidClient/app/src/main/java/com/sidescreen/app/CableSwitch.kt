@@ -27,12 +27,12 @@ class CableSwitch {
         return timesSeen >= STEADY_CHECKS && now >= notBefore
     }
 
-    /** Nobody answered: the Mac may still be setting up its end. */
+    /** Nobody answered: the Mac may still be setting up its end, or its app is restarting. */
     fun onNoAnswer(now: Long) {
         notBefore = now + ASK_AGAIN_MS
     }
 
-    /** It answered, but the connection did not hold. Wireless stays for a while. */
+    /** It connected, but soon dropped, as with a bad cable. Wireless stays for a while. */
     fun onTrouble(now: Long) {
         notBefore = now + REST_MS
     }
