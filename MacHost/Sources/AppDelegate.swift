@@ -1378,7 +1378,8 @@ extension AppDelegate: NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
 
-        // Live status line (not clickable)
+        // Live status line. Opens the settings: a line that does nothing has to be
+        // disabled, and macOS draws those too faint to read.
         let statusTitle: String
         if settings.isRunning {
             if let link = settings.clientLink {
@@ -1391,8 +1392,8 @@ extension AppDelegate: NSMenuDelegate {
         } else {
             statusTitle = "⚪️ Server stopped"
         }
-        let statusLine = NSMenuItem(title: statusTitle, action: nil, keyEquivalent: "")
-        statusLine.isEnabled = false
+        let statusLine = NSMenuItem(title: statusTitle, action: #selector(showSettings), keyEquivalent: "")
+        statusLine.target = self
         menu.addItem(statusLine)
         menu.addItem(.separator())
 
