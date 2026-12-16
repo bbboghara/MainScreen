@@ -12,7 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **Mac: a way back in without a monitor.** With "Allow paired tablets over Wi-Fi when no monitor is connected" (Settings → Connection, off by default), a Mac in USB mode also accepts already paired tablets over Wi-Fi while no monitor is attached. No pairing code is offered this way.
 - **Mac: see how the tablet is connected.** Status, the Connection tab and the menu bar name the connection in use (USB, Wi-Fi or Wi-Fi through a VPN) and the ways in that are open, instead of only the selected mode.
-- **Type on the Mac from the tablet.** The tablet app can send its on-screen keyboard, a row of Mac keys (Esc, Tab, Control, Option, Command, arrows and more) and a connected physical keyboard. Only over USB or a VPN, because the stream itself is not encrypted; it follows the Touch Control setting. Needs the new version on both sides.
+- **Type on the Mac from the tablet.** The tablet app can send its on-screen keyboard, a row of Mac keys (Esc, Tab, Control, Option, Command, arrows and more) and a connected physical keyboard. It works over USB and over encrypted Wi-Fi or VPN connections, and follows the Touch Control setting. Needs the new version on both sides.
+- **Encrypted Wi-Fi connections.** Video, touch and typing are encrypted between the Mac and the tablet, and the pairing key is no longer sent when connecting. Needs the new version on both sides; an older app still connects without encryption.
 - **Mac: the log survives a restart.** It moved from `/tmp` to `~/Library/Logs/SideScreen/sidescreen.log`, with full dates and three older files of 5 MB. It also says why USB is not connecting: no device, a tablet that has not allowed USB debugging, or adb missing.
 
 ### Fixed
