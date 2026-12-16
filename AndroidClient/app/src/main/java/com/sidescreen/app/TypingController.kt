@@ -3,6 +3,7 @@ package com.sidescreen.app
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
@@ -131,9 +132,11 @@ class TypingController(
         isOpen = true
         keyboardWasVisible = false
         previousSoftInputMode = window.attributes.softInputMode
-        // Reports the keyboard's height; the app draws full screen, so nothing is resized.
-        @Suppress("DEPRECATION")
-        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        // Before Android 11 the keyboard's height is only reported this way.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            @Suppress("DEPRECATION")
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
         binding.keyBar.visibility = View.VISIBLE
         binding.typingView.isFocusable = true
         binding.typingView.isFocusableInTouchMode = true
@@ -153,7 +156,7 @@ class TypingController(
         binding.typingView.isFocusable = false
         binding.keyBar.visibility = View.GONE
         keyboardHeight = 0
-        window.setSoftInputMode(previousSoftInputMode)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) window.setSoftInputMode(previousSoftInputMode)
         pan()
         onChanged()
     }
