@@ -6,6 +6,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
@@ -51,6 +52,10 @@ class TypingController(
     /** Keys of a physical keyboard that are down on the Mac. */
     private val heldKeys = mutableSetOf<Int>()
     private var refusalShown = false
+    private var lastAsked = 0L
+
+    /** An accent key of a physical keyboard, waiting for its letter. */
+    private var accent = 0
 
     private var keyboardHeight = 0
     private var keyboardWasVisible = false
@@ -191,6 +196,8 @@ class TypingController(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 handler.removeCallbacks(recenter)
+                // The tap can move the Mac's cursor away from the word.
+                if (isOpen && binding.typingView.isWriting) startNewWord()
                 downX = event.x
                 downY = event.y
             }
@@ -208,14 +215,17 @@ class TypingController(
 
     override fun onEdit(edit: ComposingText.Edit) {
         val modifiers = nextModifiers
-        if (modifiers != 0 && edit.text.isNotEmpty() && edit.text.all { it in ' '..'~' }) {
-            edit.text.forEach { sendShortcut(it, modifiers) }
+        if (modifiers != 0 && edit.text.isNotEmpty()) {
             setNextModifiers(0)
-            binding.typingView.forgetWord()
-            inputMethods.restartInput(binding.typingView)
-            return
+            // A whole word, from a suggestion or a swipe, is not a shortcut.
+            if (edit.text.length == 1 && edit.text[0] in ' '..'~') {
+                sendShortcut(edit.text[0], modifiers)
+                binding.typingView.forgetWord()
+                inputMethods.restartInput(binding.typingView)
+                return
+            }
         }
-        if (edit.backspaces > 0) onKeyTap(MacKey.BACKSPACE, edit.backspaces)
+        repeat(edit.backspaces) { client()?.sendKey(MacKey.BACKSPACE, 0, MacKey.ACTION_TAP) }
         client()?.sendText(edit.text)
     }
 
@@ -248,6 +258,13 @@ class TypingController(
 
     // ==================== Physical keyboard ====================
 
+    /** A key the on-screen keyboard knows nothing of, so its word ends here. */
+    fun onPhysicalKey(event: KeyEvent): Boolean {
+        val types = event.action == KeyEvent.ACTION_DOWN && !KeyEvent.isModifierKey(event.keyCode)
+        if (types && isOpen && binding.typingView.isWriting) startNewWord()
+        return onKey(event)
+    }
+
     /** @return false for keys that are the tablet's own, such as Back and volume. */
     override fun onKey(event: KeyEvent): Boolean {
         val special = MacKey.of(event.keyCode)
@@ -260,6 +277,7 @@ class TypingController(
                 refusalShown = true
                 explain(status)
             }
+            askAgain()
             return false
         }
         val modifiers = MacKey.modifiers(event.metaState) or nextModifiers
@@ -267,14 +285,50 @@ class TypingController(
             sendHeldKey(special, modifiers, event.action)
         } else if (event.action == KeyEvent.ACTION_DOWN) {
             val shortcut = modifiers and MacKey.MOD_SHIFT.inv() != 0 || nextModifiers != 0
-            if (shortcut && plain in ' '.code..'~'.code) {
+            if (shortcut && !isAltGrCharacter(event) && plain in ' '.code..'~'.code) {
                 client()?.sendKey(plain, modifiers, MacKey.ACTION_TAP)
+                accent = 0
                 setNextModifiers(0)
-            } else if (character != 0 && character and KeyCharacterMap.COMBINING_ACCENT == 0) {
-                client()?.sendText(String(Character.toChars(character)))
+            } else if (character != 0) {
+                typeCharacter(character)
             }
         }
         return true
+    }
+
+    /** Right Alt gives many layouts a third character, such as @ or €. */
+    private fun isAltGrCharacter(event: KeyEvent): Boolean {
+        val others = KeyEvent.META_CTRL_ON or KeyEvent.META_META_ON or KeyEvent.META_ALT_LEFT_ON
+        if (nextModifiers != 0 || event.metaState and KeyEvent.META_ALT_RIGHT_ON == 0) return false
+        if (event.metaState and others != 0) return false
+        return event.unicodeChar != 0 &&
+            event.unicodeChar != event.getUnicodeChar(event.metaState and KeyEvent.META_SHIFT_MASK)
+    }
+
+    private fun typeCharacter(character: Int) {
+        val before = accent
+        accent = 0
+        if (character and KeyCharacterMap.COMBINING_ACCENT != 0) {
+            accent = character and KeyCharacterMap.COMBINING_ACCENT_MASK
+            if (before != 0) client()?.sendText(String(Character.toChars(before)))
+            return
+        }
+        val combined = if (before != 0) KeyCharacterMap.getDeadChar(before, character) else character
+        val text =
+            if (combined != 0) {
+                String(Character.toChars(combined))
+            } else {
+                String(Character.toChars(before)) + String(Character.toChars(character))
+            }
+        client()?.sendText(text)
+    }
+
+    /** What stood in the way may have been put right on the Mac. */
+    private fun askAgain() {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastAsked < ASK_AGAIN_MS) return
+        lastAsked = now
+        client()?.requestTyping()
     }
 
     private fun sendHeldKey(
@@ -284,6 +338,7 @@ class TypingController(
     ) {
         if (action == KeyEvent.ACTION_DOWN) {
             heldKeys.add(key)
+            if (key < MacKey.SHIFT) accent = 0
             client()?.sendKey(key, modifiers, MacKey.ACTION_DOWN)
         } else if (action == KeyEvent.ACTION_UP) {
             heldKeys.remove(key)
@@ -400,6 +455,7 @@ class TypingController(
         const val TAP_SLOP_DP = 12
         const val RECENTER_DELAY_MS = 450L
         const val REPEAT_MS = 60L
+        const val ASK_AGAIN_MS = 2000L
         const val MAX_REPEAT = 100
     }
 }
