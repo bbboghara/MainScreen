@@ -1673,6 +1673,7 @@ class MainActivity : AppCompatActivity() {
         usbHost = host
         usbPort = port
         val client = StreamClient(host, port, applicationContext)
+        client.pairedTokens = { PairedHostStorage(applicationContext).all().map { it.token } }
         beginConnection(client, again)
         // Its test connections and this one would throw each other out.
         stopChecklistUpdates()
