@@ -217,6 +217,11 @@ class TypingController(
         val modifiers = nextModifiers
         if (modifiers != 0 && edit.text.isNotEmpty()) {
             setNextModifiers(0)
+            // Keyboards send Enter as text. Plain Enter instead of Cmd+Enter could send a message.
+            if (edit.text == "\n") {
+                client()?.sendKey(MacKey.ENTER, modifiers, MacKey.ACTION_TAP)
+                return
+            }
             // A whole word, from a suggestion or a swipe, is not a shortcut.
             if (edit.text.length == 1 && edit.text[0] in ' '..'~') {
                 sendShortcut(edit.text[0], modifiers)
