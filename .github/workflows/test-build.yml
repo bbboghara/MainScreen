@@ -28,11 +28,6 @@ jobs:
           mkdir -p ~/.android
           printf '%s' "$KEY" | base64 -d > ~/.android/debug.keystore
 
-      - name: Name the test app
-        run: |
-          sed -i 's/android:label="Side Screen"/android:label="SideScreen Dev"/' AndroidClient/app/src/main/AndroidManifest.xml
-          grep -q 'SideScreen Dev' AndroidClient/app/src/main/AndroidManifest.xml
-
       - name: Test and build
         working-directory: AndroidClient
         run: |
