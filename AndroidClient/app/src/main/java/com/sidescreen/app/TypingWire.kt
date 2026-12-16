@@ -170,7 +170,8 @@ class TypedText {
         composingEnd: Int = -1,
     ): Edit {
         val word = if (composingStart in 0 until composingEnd) text.substring(composingStart, composingEnd) else ""
-        if (word.all { it in ' '..LAST_LATIN }) {
+        // A word that is picked up again unchanged stays on the Mac.
+        if (text == sent || word.all { it in ' '..LAST_LATIN }) {
             waiting = ""
             return bringTo(text, selection)
         }
@@ -214,21 +215,38 @@ class TypedText {
         to: Int,
     ): Int = if (to >= from) characters(text.substring(from, to)) else -characters(text.substring(to, from))
 
-    /** As a reader counts them: an emoji of several code points is one. */
-    private fun characters(text: String): Int {
-        val breaks = BreakIterator.getCharacterInstance().apply { setText(text) }
-        var count = 0
-        while (breaks.next() != BreakIterator.DONE) count++
-        return count
-    }
 
     private fun isBoundary(
         text: String,
         at: Int,
     ): Boolean = BreakIterator.getCharacterInstance().apply { setText(text) }.isBoundary(at)
 
-    private companion object {
+    companion object {
         /** Up to here every letter is one character and one delete. */
-        const val LAST_LATIN = 'ɏ'
+        private const val LAST_LATIN = 'ɏ'
+
+        /** As a reader counts them: an emoji of several code points is one. */
+        fun characters(text: String): Int {
+            val breaks = BreakIterator.getCharacterInstance().apply { setText(text) }
+            var count = 0
+            while (breaks.next() != BreakIterator.DONE) count++
+            return count
+        }
+
+        /** Where the character before [at] starts. */
+        fun previousCharacter(
+            text: String,
+            at: Int,
+        ): Int = BreakIterator.getCharacterInstance().apply { setText(text) }.preceding(at).coerceAtLeast(0)
+
+        /** The end of the last letter of another script, or 0. Up to there the Mac's text is left alone. */
+        fun endOfOtherScript(text: CharSequence): Int {
+            val last = text.indexOfLast { it > LAST_LATIN && (it.isLetter() || isVowelSign(it)) }
+            return last + 1
+        }
+
+        private fun isVowelSign(character: Char) =
+            character.category == CharCategory.COMBINING_SPACING_MARK ||
+                (character.category == CharCategory.NON_SPACING_MARK && character !in '\uFE00'..'\uFE0F')
     }
 }

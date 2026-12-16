@@ -98,6 +98,27 @@ class TypingWireTest {
     }
 
     @Test
+    fun `a settled word that is picked up again stays on the Mac`() {
+        val text = TypedText()
+        text.settle("નમસ્તે")
+        assertEquals(TypedText.Edit(), text.write("નમસ્તે"))
+        assertEquals("", text.waiting)
+    }
+
+    @Test
+    fun `only letters of other scripts are left alone`() {
+        assertEquals(0, TypedText.endOfOtherScript("hello é 🙂 ❤\uFE0F"))
+        assertEquals(3, TypedText.endOfOtherScript("a ન b"))
+        assertEquals(6, TypedText.endOfOtherScript("નમસ્તે ok"))
+    }
+
+    @Test
+    fun `the character before the cursor is a whole emoji`() {
+        assertEquals(1, TypedText.previousCharacter("a🙂", 3))
+        assertEquals(0, TypedText.previousCharacter("a", 1))
+    }
+
+    @Test
     fun `an emoji is one delete`() {
         val text = TypedText()
         text.settle("a🙂")

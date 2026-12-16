@@ -12,6 +12,7 @@ import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
+import android.view.inputmethod.SurroundingText
 import android.view.inputmethod.TextAttribute
 import androidx.annotation.RequiresApi
 
@@ -44,6 +45,7 @@ class TypingView
         var listener: Listener? = null
         private val typed = TypedText()
         private var connection: Connection? = null
+        private var finishing = false
         private val inputMethods = context.getSystemService(InputMethodManager::class.java)
 
         val hasText get() = !connection?.buffer.isNullOrEmpty()
@@ -51,15 +53,19 @@ class TypingView
         /** Sends what is still waiting, and starts afresh: the Mac's cursor may go elsewhere. */
         fun endText() {
             val hadText = hasText
-            connection?.finishComposingText()
-            forgetText()
-            if (hadText) inputMethods.restartInput(this)
+            if (finishText() && hadText) inputMethods.restartInput(this)
         }
 
-        private fun forgetText() {
+        /** @return false when it is being finished already: sending the rest can lead back here. */
+        private fun finishText(): Boolean {
+            if (finishing) return false
+            finishing = true
+            connection?.flush()
             connection?.clear()
             typed.reset()
             listener?.onWaitingText("")
+            finishing = false
+            return true
         }
 
         override fun onCheckIsTextEditor() = true
@@ -78,7 +84,8 @@ class TypingView
                 EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
             outAttrs.initialSelStart = 0
             outAttrs.initialSelEnd = 0
-            forgetText()
+            // Android replaces the connection by itself too, such as for another keyboard.
+            finishText()
             return Connection().also { connection = it }
         }
 
@@ -95,7 +102,51 @@ class TypingView
                 Selection.setSelection(buffer, 0)
             }
 
+            /** Also in the middle of a batch, which would otherwise end with nothing left to send. */
+            fun flush() {
+                removeComposingSpans(buffer)
+                passOn()
+            }
+
+            override fun closeConnection() {
+                depth = 0
+                super.closeConnection()
+            }
+
             override fun getEditable(): Editable = buffer
+
+            private val cursor get() = Selection.getSelectionStart(buffer).coerceAtLeast(0)
+
+            /**
+             * Leaves out words of other scripts that are on the Mac already, so
+             * that the keyboard does not try to change them.
+             */
+            override fun getTextBeforeCursor(
+                length: Int,
+                flags: Int,
+            ): CharSequence {
+                val writing = getComposingSpanStart(buffer)
+                val settled = if (writing in 0..cursor) writing else cursor
+                val start = TypedText.endOfOtherScript(buffer.subSequence(0, settled))
+                return buffer.substring(maxOf(start, cursor - length.coerceAtLeast(0)), cursor)
+            }
+
+            @RequiresApi(31)
+            override fun getSurroundingText(
+                beforeLength: Int,
+                afterLength: Int,
+                flags: Int,
+            ): SurroundingText {
+                val before = getTextBeforeCursor(beforeLength, flags)
+                val selected = getSelectedText(flags) ?: ""
+                val after = getTextAfterCursor(afterLength, flags) ?: ""
+                return SurroundingText(
+                    "$before$selected$after",
+                    before.length,
+                    before.length + selected.length,
+                    cursor - before.length,
+                )
+            }
 
             /** A keyboard may make one change in several steps; only the result counts. */
             private inline fun edit(change: () -> Boolean): Boolean {
@@ -167,7 +218,14 @@ class TypingView
                 beforeLength: Int,
                 afterLength: Int,
             ): Boolean {
-                val known = Selection.getSelectionStart(buffer).coerceAtLeast(0)
+                val known = cursor
+                val removed = buffer.substring((known - beforeLength).coerceIn(0, known), known)
+                if (getComposingSpanStart(buffer) < 0 && TypedText.endOfOtherScript(removed) > 0) {
+                    // How much one delete takes of such a letter is up to the Mac's app.
+                    endText()
+                    listener?.onKeyTap(MacKey.BACKSPACE, TypedText.characters(removed))
+                    return true
+                }
                 edit { super.deleteSurroundingText(beforeLength, afterLength) }
                 // Further back is text on the Mac that was not typed just now.
                 if (beforeLength > known) listener?.onKeyTap(MacKey.BACKSPACE, beforeLength - known)
@@ -178,11 +236,13 @@ class TypingView
                 beforeLength: Int,
                 afterLength: Int,
             ): Boolean {
-                val cursor = Selection.getSelectionStart(buffer).coerceAtLeast(0)
-                val known = Character.codePointCount(buffer, 0, cursor).coerceAtMost(beforeLength)
-                edit { super.deleteSurroundingTextInCodePoints(known, afterLength) }
-                if (beforeLength > known) listener?.onKeyTap(MacKey.BACKSPACE, beforeLength - known)
-                return true
+                val end = Selection.getSelectionEnd(buffer).coerceAtLeast(0)
+                val before = Character.codePointCount(buffer, 0, cursor).coerceAtMost(beforeLength)
+                val after = Character.codePointCount(buffer, end, buffer.length).coerceAtMost(afterLength)
+                return deleteSurroundingText(
+                    cursor - Character.offsetByCodePoints(buffer, cursor, -before) + beforeLength - before,
+                    Character.offsetByCodePoints(buffer, end, after) - end,
+                )
             }
 
             override fun performEditorAction(actionCode: Int): Boolean {
@@ -210,9 +270,13 @@ class TypingView
             override fun sendKeyEvent(event: KeyEvent): Boolean {
                 // One press, not down and up: the up can get lost when the input restarts.
                 if (event.action != KeyEvent.ACTION_DOWN) return true
-                if (event.keyCode == KeyEvent.KEYCODE_DEL && Selection.getSelectionStart(buffer) > 0) {
+                if (event.keyCode == KeyEvent.KEYCODE_DEL && event.hasNoModifiers() && buffer.isNotEmpty()) {
                     finishComposingText()
-                    return deleteSurroundingTextInCodePoints(1, 0)
+                    if (cursor != Selection.getSelectionEnd(buffer)) return commitText("", 1)
+                    if (cursor > 0) {
+                        val start = TypedText.previousCharacter(buffer.toString(), cursor)
+                        return deleteSurroundingText(cursor - start, 0)
+                    }
                 }
                 if (!KeyEvent.isModifierKey(event.keyCode)) endText()
                 return listener?.onKeyPress(event) ?: false
