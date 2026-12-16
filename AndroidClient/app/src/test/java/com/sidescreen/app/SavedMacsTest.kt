@@ -73,6 +73,20 @@ class SavedMacsTest {
         )
     }
 
+    @Test fun addressesOfAnyOtherVpnAreKeptToo() {
+        assertEquals(
+            listOf("192.168.1.77", "10.8.0.2"),
+            SavedMacs.mergeAddresses(listOf("192.168.1.10", "10.8.0.2"), listOf("192.168.1.77")),
+        )
+    }
+
+    @Test fun twoMacsWithoutANameStaySeparateOnAReusedAddress() {
+        for (name in listOf("", "Mac")) {
+            val added = SavedMacs.add(listOf(mac(name = name, label = "Desk")), mac(name = name, fill = 2))
+            assertEquals(2, added.list.size)
+        }
+    }
+
     @Test fun vpnAddresses() {
         for (host in listOf("100.64.0.1", "100.127.255.255", "mini.tail1234.ts.net")) {
             assertTrue(host, SavedMacs.isVpnAddress(host))
