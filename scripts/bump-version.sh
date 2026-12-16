@@ -21,10 +21,8 @@ NEW_VERSION="$MAJOR.$MINOR.$PATCH"
 
 # Only update VERSION file - everything else reads from it:
 #   - build.gradle.kts reads ../VERSION at build time
-#   - build_mac.sh reads VERSION at build time
+#   - make_app.sh reads VERSION at build time
 #   - release.yml reads VERSION at build time
-#   - README badge auto-fetches from GitHub Release API
-#   - Website auto-fetches from GitHub Release API
 echo "$NEW_VERSION" > "$VERSION_FILE"
 
 echo ""

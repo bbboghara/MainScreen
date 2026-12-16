@@ -4,10 +4,10 @@ set -e
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 VERSION=$(cat "$ROOT_DIR/VERSION" | tr -d '[:space:]')
-APP_DIR="$ROOT_DIR/SideScreen.app"
+APP_DIR="$ROOT_DIR/Main Screen.app"
 
 echo "======================================="
-echo "  Side Screen - Dev Test (v$VERSION)"
+echo "  Main Screen - Dev Test (v$VERSION)"
 echo "======================================="
 echo ""
 
@@ -17,48 +17,9 @@ cd "$ROOT_DIR/MacHost"
 swift build -c release 2>&1 | tail -3
 echo "  OK"
 
-# 2. Create .app bundle (keeps permissions across rebuilds)
+# 2. Create .app bundle
 echo "[2/5] Creating .app bundle..."
-mkdir -p "$APP_DIR/Contents/MacOS"
-mkdir -p "$APP_DIR/Contents/Resources"
-cp .build/release/SideScreen "$APP_DIR/Contents/MacOS/"
-
-if [ -f "Resources/AppIcon.icns" ]; then
-    cp Resources/AppIcon.icns "$APP_DIR/Contents/Resources/"
-fi
-
-cat > "$APP_DIR/Contents/Info.plist" << EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>CFBundleExecutable</key>
-    <string>SideScreen</string>
-    <key>CFBundleIconFile</key>
-    <string>AppIcon</string>
-    <key>CFBundleIdentifier</key>
-    <string>com.sidescreen.app</string>
-    <key>CFBundleName</key>
-    <string>Side Screen</string>
-    <key>CFBundleVersion</key>
-    <string>$VERSION</string>
-    <key>CFBundleShortVersionString</key>
-    <string>$VERSION</string>
-    <key>CFBundlePackageType</key>
-    <string>APPL</string>
-    <key>LSMinimumSystemVersion</key>
-    <string>13.0</string>
-    <key>LSUIElement</key>
-    <false/>
-    <key>NSHighResolutionCapable</key>
-    <true/>
-    <key>NSScreenCaptureUsageDescription</key>
-    <string>Side Screen needs screen recording access to capture your virtual display.</string>
-</dict>
-</plist>
-EOF
-
-codesign --force --deep --sign - --entitlements "$ROOT_DIR/MacHost/SideScreen.entitlements" "$APP_DIR" 2>/dev/null
+"$ROOT_DIR/scripts/make_app.sh" .build/release "$APP_DIR"
 echo "  OK"
 
 # 3. Build Android
@@ -79,22 +40,22 @@ fi
 
 # 5. Run macOS app
 echo "[5/5] Starting macOS app..."
-pkill -f "SideScreen.app" 2>/dev/null || true
+pkill -x SideScreen 2>/dev/null || true
 sleep 0.5
 
-adb reverse tcp:8888 tcp:8888 2>/dev/null || true
+adb reverse tcp:54321 tcp:54321 2>/dev/null || true
 open "$APP_DIR"
 
 echo ""
 echo "======================================="
 echo "  Ready to test!"
 echo "  App: $APP_DIR"
-echo "  Open Side Screen on your tablet"
+echo "  Open Main Screen on your tablet"
 echo "======================================="
 echo ""
 read -p "Test result? [y=OK / n=failed]: " RESULT
 
-pkill -f "SideScreen.app" 2>/dev/null || true
+pkill -x SideScreen 2>/dev/null || true
 
 if [ "$RESULT" = "y" ]; then
     echo ""

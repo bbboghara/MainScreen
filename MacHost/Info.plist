@@ -1,26 +1,42 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Used by scripts/make_app.sh, which fills in the version. No SUFeedURL: there
+     is no update feed, and the original Side Screen's would replace this app. -->
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key>
-    <string>Side Screen</string>
+    <key>CFBundleExecutable</key>
+    <string>SideScreen</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
-    <string>com.sidescreen.app</string>
+    <string>com.sidescreen.app.local</string>
+    <key>CFBundleName</key>
+    <string>Main Screen</string>
+    <key>CFBundleDisplayName</key>
+    <string>Main Screen</string>
     <key>CFBundleVersion</key>
-    <string>0.7.0</string>
+    <string>0</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.7.0</string>
+    <string>0</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
-    <key>SUFeedURL</key>
-    <string>https://github.com/tranvuongquocdat/SideScreen/releases/latest/download/appcast.xml</string>
-    <key>SUPublicEDKey</key>
-    <string>7bJdS/tTNvOEUEobUTrH7IxJsg/FBZcmSHyzY4ZU97I=</string>
+    <key>LSUIElement</key>
+    <false/>
     <key>SUEnableAutomaticChecks</key>
-    <true/>
+    <false/>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSSupportsAutomaticGraphicsSwitching</key>
+    <true/>
+    <key>NSScreenCaptureUsageDescription</key>
+    <string>Main Screen needs screen recording access to capture your virtual display and stream it to your Android device.</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Main Screen needs Local Network access so your Android tablet can connect to the Mac over WiFi for wireless mode. Without this, only USB-tethered connections work.</string>
+    <key>NSBonjourServices</key>
+    <array>
+        <string>_sidescreen._tcp</string>
+    </array>
 </dict>
 </plist>

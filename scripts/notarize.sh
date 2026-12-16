@@ -1,8 +1,8 @@
 #!/bin/bash
 # Notarize a .app, .dmg or .zip with Apple and staple the ticket.
 #
-#   scripts/notarize.sh SideScreen.app
-#   scripts/notarize.sh SideScreen-1.1.0-mac-universal.dmg
+#   scripts/notarize.sh "Main Screen.app"
+#   scripts/notarize.sh MainScreen-1.4.0-mac-universal.dmg
 #
 # Needs an App Store Connect API key (role: Developer):
 #   APPSTORE_API_KEY_P8   path to AuthKey_XXXX.p8

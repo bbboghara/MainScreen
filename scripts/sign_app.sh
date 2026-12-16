@@ -1,14 +1,14 @@
 #!/bin/bash
-# Sign SideScreen.app for distribution. Sparkle's nested helpers are signed
+# Sign the Mac app for distribution. Sparkle's nested helpers are signed
 # first, then the framework, then the app — `codesign --deep` is deprecated
 # and does not get that order right.
 #
-#   scripts/sign_app.sh SideScreen.app "Developer ID Application: ..."   # hardened runtime + timestamp
-#   scripts/sign_app.sh SideScreen.app -                                  # ad-hoc (forks, local builds)
+#   scripts/sign_app.sh "Main Screen.app" "Developer ID Application: ..."   # hardened runtime + timestamp
+#   scripts/sign_app.sh "Main Screen.app" -                                  # ad-hoc (forks, local builds)
 set -euo pipefail
 
-APP="${1:?usage: sign_app.sh <SideScreen.app> <identity|->}"
-IDENTITY="${2:?usage: sign_app.sh <SideScreen.app> <identity|->}"
+APP="${1:?usage: sign_app.sh <app> <identity|->}"
+IDENTITY="${2:?usage: sign_app.sh <app> <identity|->}"
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 ENTITLEMENTS="$ROOT_DIR/MacHost/SideScreen.entitlements"
 

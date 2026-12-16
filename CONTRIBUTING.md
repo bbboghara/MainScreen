@@ -115,8 +115,7 @@ MainScreen/
 │   ├── app/src/main/        # Kotlin source files
 │   └── app/src/test/        # Kotlin tests
 ├── scripts/                 # Build and install scripts
-├── resources/               # Assets (logos, screenshots)
-└── website/                 # The original Side Screen's website, not used
+└── resources/               # Assets (logos, screenshots)
 ```
 
 The code still uses the name `SideScreen` for its modules, package names and log folder. Please leave those as they are: changing them would make installed apps lose their settings and permissions.
