@@ -8,6 +8,7 @@ final class PairingURLTests: XCTestCase {
         XCTAssertTrue(url.hasPrefix("sidescreen://192.168.1.42:8888?"))
         XCTAssertTrue(url.contains("t="))
         XCTAssertTrue(url.contains("name="))
+        XCTAssertTrue(url.contains("&enc=1"))
     }
 
     func testTokenIsBase64URLNoPadding() {
