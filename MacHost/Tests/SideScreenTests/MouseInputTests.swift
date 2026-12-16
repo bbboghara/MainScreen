@@ -52,6 +52,15 @@ final class MouseInputTests: XCTestCase {
         XCTAssertEqual(send(wheelY: 0.0125), [.scroll(x: 0, y: 1)])
     }
 
+    func testThePointerIsFetchedBackAfterAFingerMovedIt() {
+        _ = send()
+        let wheel = MouseMessage(x: 0, y: 0, wheelY: 1), here = CGPoint(x: 10, y: 10)
+        XCTAssertEqual(tracker.actions(for: wheel, at: here, pointer: CGPoint(x: 500, y: 10), time: 0,
+                                       doubleClickInterval: 0.5), [.move, .scroll(x: 0, y: 60)])
+        XCTAssertEqual(tracker.actions(for: wheel, at: here, pointer: CGPoint(x: 11, y: 10), time: 0,
+                                       doubleClickInterval: 0.5), [.scroll(x: 0, y: 60)], "only rounded")
+    }
+
     func testNoButtonStaysDown() {
         _ = send(5)
         XCTAssertEqual(tracker.releaseAll(), [.up(.left, clicks: 1), .up(.middle, clicks: 1)])

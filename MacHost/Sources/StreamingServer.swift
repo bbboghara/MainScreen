@@ -64,6 +64,14 @@ private enum WireMessage {
     /// Client→server, TypingCodec: text, and a key with its modifiers.
     static let typedText: UInt8 = 30
     static let typedKey: UInt8 = 31
+
+    /// Everything a tablet may start with. No HTTP request, web socket or TLS
+    /// greeting does, and a web page open on the Mac can send nothing else.
+    static let fromClient: Set<UInt8> = [
+        touchEvent, ping, keyframeRequest, clientSupportsFrameMetadata, clientAvcOnly, clientDecoderLimits,
+        clientSupportsDesktopGeometry, clientDecoderLimitTable, clientIdentity, mouseSupport, mouse,
+        typingProof, typingRequest, typedText, typedKey
+    ]
 }
 
 private extension String {
@@ -342,6 +350,8 @@ class StreamingServer {
     private var clientSupportsDesktopGeometry = false
     /// Type 18 identity of the connected client, if it sent one.
     private var clientIdentity: DeviceIdentity?
+    /// What the tablet calls itself; empty if it did not say.
+    var clientName: String { clientIdentity?.name.nilIfEmpty ?? handshakeDeviceName ?? "" }
     /// Name from the wireless auth handshake (nil over USB).
     private var handshakeDeviceName: String?
     /// onPrepareForClient already ran for this connection.
@@ -565,7 +575,10 @@ class StreamingServer {
     private func awaitUSBClient(on conn: NWConnection) {
         conn.receive(minimumIncompleteLength: 1, maximumLength: 256) { [weak self] data, _, isComplete, error in
             guard let self = self else { return }
-            if let data = data, !data.isEmpty {
+            if let first = data?.first, !WireMessage.fromClient.contains(first) {
+                debugLog("Local connection is not a tablet — closing")
+                conn.cancel()
+            } else if let data = data, !data.isEmpty {
                 if self.connection === conn {
                     // Admitted as a silent client in the meantime.
                     self.inputBuffer.append(data)
@@ -651,8 +664,7 @@ class StreamingServer {
         if !startupPrepared, let prepare = onPrepareForClient {
             startupPrepared = true
             let key = clientIdentity?.id ?? DeviceProfileStore.fallbackKey(deviceName: handshakeDeviceName)
-            let name = clientIdentity?.name.nilIfEmpty ?? handshakeDeviceName ?? ""
-            if !prepare(key, name) {
+            if !prepare(key, clientName) {
                 startupHeld = true
                 debugLog("Startup held — applying this tablet's profile first")
                 return
@@ -1335,14 +1347,20 @@ class StreamingServer {
     }
 
     private func handleTouchMessage(_ data: Data, pointerCount: Int) {
-        let x1 = data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 2, as: Float.self) }
-        let y1 = data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 6, as: Float.self) }
+        // A finger may slide a little off the screen. Anything further is
+        // nonsense, and too large for a scroll event.
+        func position(at offset: Int) -> Float {
+            let value = data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: offset, as: Float.self) }
+            return value.isFinite ? min(max(value, -1), 2) : 0
+        }
+        let x1 = position(at: 2)
+        let y1 = position(at: 6)
 
         var x2: Float = 0
         var y2: Float = 0
         if pointerCount >= 2 {
-            x2 = data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 10, as: Float.self) }
-            y2 = data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 14, as: Float.self) }
+            x2 = position(at: 10)
+            y2 = position(at: 14)
         }
 
         let actionOffset = 2 + pointerCount * 8

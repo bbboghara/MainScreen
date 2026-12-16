@@ -108,6 +108,18 @@ final class StreamingServerAdmissionTests: XCTestCase {
         stranger.send(Data([27, 1]) + TypingCodec.proof(token: Data(repeating: 9, count: 32), challenge: first))
         let refused = try await status(stranger, .notPaired)
         XCTAssertEqual(refused, Data(count: 8))
+        // One paired with many Macs tries its other keys, each time with a new challenge.
+        stranger.send(Data([28]))
+        let asked = Data([29, TypingStatus.needsProof.rawValue])
+        var next = first
+        try await eventually("another challenge") {
+            guard let range = stranger.received.range(of: asked, options: .backwards),
+                  stranger.received.endIndex - range.upperBound >= 8 else { return false }
+            next = Data(stranger.received[range.upperBound...].prefix(8))
+            return next != first
+        }
+        stranger.send(Data([27, 1]) + TypingCodec.proof(token: token, challenge: next))
+        _ = try await status(stranger, .allowed)
 
         let tablet = Client(host: "127.0.0.1", port: port)
         tablet.send(Data([8, 28]))
@@ -131,6 +143,40 @@ final class StreamingServerAdmissionTests: XCTestCase {
         try await eventually("the Mac says it takes them") { tablet.received.last == 25 }
         tablet.send(Data([26, 2, 0, 0, 0, 63, 0, 0, 128]))
         tablet.send(Data([62, 0, 0, 128, 191, 0, 0, 0, 64]))
+        await fulfillment(of: [arrived], timeout: 5)
+    }
+
+    func testAWebPageOnTheMacGetsNowhere() async throws {
+        let (server, port) = try await makeServer()
+        defer { server.stop() }
+        let admitted = OSAllocatedUnfairLock(initialState: 0)
+        server.onClientConnected = { _ in admitted.withLock { $0 += 1 } }
+        server.onMouse = { _ in XCTFail("the page moved the mouse") }
+        server.onTouchEvent = { _, _, _, _, _, _ in XCTFail("the page touched the screen") }
+        let tablet = Client(host: "127.0.0.1", port: port)
+        tablet.send(Data([8]))
+        try await eventually("tablet admitted") { admitted.withLock { $0 } == 1 }
+
+        let page = Client(host: "127.0.0.1", port: port)
+        page.send(Data("POST / HTTP/1.1\r\n\r\n".utf8) + Data([26, 1]) + Data(count: 16) + Data([2, 1]) + Data(count: 12))
+        try await eventually("page turned away") { page.isClosed }
+        try await settle()
+        XCTAssertFalse(tablet.isClosed)
+        XCTAssertEqual(admitted.withLock { $0 }, 1)
+    }
+
+    func testATouchFarOffTheScreenIsBroughtBack() async throws {
+        let (server, port) = try await makeServer()
+        defer { server.stop() }
+        let arrived = expectation(description: "the touch")
+        server.onTouchEvent = { x, y, _, _, _, _ in
+            XCTAssertEqual(x, 2)
+            XCTAssertEqual(y, 0)
+            arrived.fulfill()
+        }
+        let tablet = Client(host: "127.0.0.1", port: port)
+        // The largest float, something that is no number, finger moved.
+        tablet.send(Data([8, 2, 1, 255, 255, 127, 127, 0, 0, 192, 127, 1, 0, 0, 0]))
         await fulfillment(of: [arrived], timeout: 5)
     }
 

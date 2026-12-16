@@ -45,6 +45,23 @@ final class ConnectionPolicyTests: XCTestCase {
         XCTAssertEqual(AdbLink.of(["adb-AAA-x._adb-tls-connect._tcp"]), .wirelessDebugging)
         XCTAssertEqual(AdbLink.of(["10.0.0.5:5555"]), .openNetwork)
         XCTAssertEqual(AdbLink.of(["100.100.1.2:41000", "HA1ABCDE"]), .cable, "the cable is preferred")
+        XCTAssertEqual(AdbLink.of(["10.0.0.5:41000"], isOpen: { _ in false }), .wirelessDebugging, "it said so")
+        XCTAssertNil(AdbLink.of(["emulator-5554"]), "not a tablet on a cable")
+        XCTAssertEqual(AdbLink.of(["emulator-5554", "100.100.1.2:41000"]), .wirelessDebugging)
+    }
+
+    func testOnlyTheDeviceKnowsWhetherALocalAddressIsEncrypted() throws {
+        let wireless = try XCTUnwrap(StatusDetector.Details(output: "41000\n\n\nMy Tab\n"))
+        XCTAssertTrue(wireless.encrypts("10.0.0.5:41000"))
+        XCTAssertEqual(wireless.name, "My Tab")
+        let unreadable = try XCTUnwrap(StatusDetector.Details(output: "\r\n0\r\n-1\r\nnull\r\n"))
+        XCTAssertTrue(unreadable.encrypts("10.0.0.5:41000"), "adb tcpip is off, so it can only be the other")
+        XCTAssertEqual(unreadable.name, "")
+        let both = try XCTUnwrap(StatusDetector.Details(output: "41000\n5555\n\nTab\n"))
+        XCTAssertFalse(both.encrypts("10.0.0.5:5555"))
+        XCTAssertTrue(both.encrypts("10.0.0.5:41000"))
+        XCTAssertFalse(try XCTUnwrap(StatusDetector.Details(output: "\n\n5555\nTab\n")).encrypts("10.0.0.5:5555"))
+        XCTAssertNil(StatusDetector.Details(output: "error"))
     }
 
     func testTheClientLabelSaysCableOrWirelessDebugging() {

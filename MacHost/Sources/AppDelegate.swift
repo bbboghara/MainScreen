@@ -54,6 +54,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var openAdbAttached = false
     /// Cables already chosen over wireless debugging.
     private var bridgedCables: Set<String> = []
+    /// What attached devices said about themselves, asked once for each.
+    private var adbDetails: [String: StatusDetector.Details] = [:]
+    /// Counts the USB connections: only a check that began after the latest one
+    /// can tell what carries it.
+    private var usbSession = 0
+    private var usbClientName = ""
     private var lastUSBStatus: String?
     /// Reentrancy latch for startServer() — a second Start (double-clicked menu
     /// item, auto-start racing a manual click) must not build a second virtual
@@ -169,6 +175,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         guard !isCheckingUSB else { return }
         isCheckingUSB = true
         let port = Int(settings.port)
+        let session = usbSession
+        let known = adbDetails
         Task.detached { [weak self] in
             let states = StatusDetector.usbDeviceStates()
             let usbStatus = StatusDetector.describe(states)
@@ -176,9 +184,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             // Every attached device needs its own reverse (see setupADBReverse).
             let reverseOK = !devices.isEmpty
                 && devices.allSatisfy { StatusDetector.adbReverseConfigured(port: port, serial: $0) }
+            var details = known.filter { devices.contains($0.key) }
+            for serial in devices where details[serial] == nil {
+                guard devices.count > 1 || StatusDetector.isOpenNetwork(serial) else { continue }
+                details[serial] = StatusDetector.details(of: serial)
+            }
+            let found = details
             await MainActor.run { [weak self] in
                 guard let self = self else { return }
                 self.isCheckingUSB = false
+                self.adbDetails = found
 
                 let isConnected = !devices.isEmpty
 
@@ -188,14 +203,19 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                     debugLog("USB status: \(usbStatus)")
                 }
 
-                self.openAdbAttached = devices.contains(where: StatusDetector.isOpenNetwork)
+                // A device that does not answer counts as not encrypted.
+                let isOpen = { StatusDetector.isOpenNetwork($0) && found[$0]?.encrypts($0) != true }
+                self.openAdbAttached = devices.contains(where: isOpen)
                 self.streamingServer?.openAdbAttached = self.openAdbAttached
-                self.settings.adbLink = AdbLink.of(devices)
-                // Connected before the first check was done.
-                if self.settings.clientLink == .usb && self.settings.clientAdbLink == nil {
-                    self.settings.clientAdbLink = self.settings.adbLink
+                self.settings.adbLink = AdbLink.of(devices, isOpen: isOpen)
+                if self.settings.clientLink == .usb, self.settings.clientAdbLink == nil, session == self.usbSession {
+                    let own = devices.filter { !self.usbClientName.isEmpty && found[$0]?.name == self.usbClientName }
+                    self.settings.clientAdbLink = AdbLink.of(own.isEmpty ? devices : own, isOpen: isOpen)
+                    if let link = self.settings.clientAdbLink {
+                        debugLog("USB connection carried by: \(link.label)")
+                    }
                 }
-                let cables = Set(devices.filter { !StatusDetector.isNetwork($0) })
+                let cables = Set(devices.filter(StatusDetector.isCable))
                 // The tablet can list one bridge for both links: a new cable then looks
                 // bridged while wireless debugging still carries the connection.
                 let newCable = !cables.subtracting(self.bridgedCables).isEmpty && cables.count < devices.count
@@ -698,13 +718,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             streamingServer?.onClientConnected = { [weak self, weak server = streamingServer] link in
                 guard let self = self else { return }
                 self.screenCapture?.requestKeyframeOrReplayCachedFrame(force: true)
+                let name = server?.clientName ?? ""
                 Task { @MainActor in
                     // Late news from a server that was stopped meanwhile.
                     guard let server = server, self.streamingServer === server else { return }
-                    self.settings.clientAdbLink = link == .usb ? self.settings.adbLink : nil
+                    self.settings.clientAdbLink = nil
                     self.settings.clientLink = link
                     if link == .usb {
-                        debugLog("USB connection carried by: \(self.settings.adbLink?.label ?? "not known yet")")
+                        self.usbSession += 1
+                        self.usbClientName = name
+                        self.refreshStatusIndicators()
                     }
                 }
             }
@@ -1163,7 +1186,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             x: min(bounds.minX + CGFloat(message.x) * bounds.width, bounds.maxX - 1),
             y: min(bounds.minY + CGFloat(message.y) * bounds.height, bounds.maxY - 1)
         )
-        let actions = mouse.actions(for: message, at: point, time: ProcessInfo.processInfo.systemUptime,
+        let actions = mouse.actions(for: message, at: point, pointer: CGEvent(source: nil)?.location, time: ProcessInfo.processInfo.systemUptime,
                                     doubleClickInterval: NSEvent.doubleClickInterval)
         if actions.contains(where: { $0 != .move }) { stopMomentumScroll() }
         actions.forEach(perform)
@@ -1202,6 +1225,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private func releaseHeldInput() {
         keyboard.releaseAll()
         mouse.releaseAll().forEach(perform)
+        cancelLongPressTimer()
+        if gestureState == .dragging { injectMouseUp(at: touchLastPosition) }
+        gestureState = .idle
     }
 
     // MARK: - 1-Finger Gesture State Machine

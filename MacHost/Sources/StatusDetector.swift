@@ -71,17 +71,74 @@ enum StatusDetector {
     /// adb over any network, known by an address with a port or a Bonjour name.
     /// A cable shows the tablet's serial number.
     static func isNetwork(_ serial: String) -> Bool {
-        if serial.hasSuffix("._tcp") { return true }
-        guard let colon = serial.lastIndex(of: ":") else { return false }
-        return Int(serial[serial.index(after: colon)...]) != nil
+        serial.hasSuffix("._tcp") || networkPort(serial) != nil
     }
 
-    /// adb over a network that is not encrypted: `adb tcpip`, unlike Android's
-    /// own wireless debugging when it was found by name, or Tailscale (100.64/10).
+    static func isCable(_ serial: String) -> Bool {
+        !isNetwork(serial) && !serial.hasPrefix("emulator-")
+    }
+
+    private static func networkPort(_ serial: String) -> Int? {
+        serial.lastIndex(of: ":").flatMap { Int(serial[serial.index(after: $0)...]) }
+    }
+
+    /// What a device says about itself, to tell apart what `adb devices` cannot.
+    struct Details: Equatable {
+        /// Android's wireless debugging, which is encrypted.
+        let tlsPort: Int?
+        /// `adb tcpip`, which is not.
+        let plainPort: Int?
+        /// The same name the tablet app gives.
+        let name: String
+
+        static let command = "getprop service.adb.tls.port; getprop service.adb.tcp.port; "
+            + "getprop persist.adb.tcp.port; settings get global device_name"
+
+        /// One line for each part of `command`; nil if any is missing.
+        init?(output: String) {
+            let lines = output.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            guard lines.count >= 4 else { return nil }
+            func port(_ line: String) -> Int? { Int(line).flatMap { $0 > 0 ? $0 : nil } }
+            tlsPort = port(lines[0])
+            plainPort = port(lines[1]) ?? port(lines[2])
+            name = lines[3] == "null" ? "" : lines[3]
+        }
+
+        func encrypts(_ serial: String) -> Bool {
+            guard let port = StatusDetector.networkPort(serial) else { return false }
+            return tlsPort == port || plainPort == nil
+        }
+    }
+
+    /// Nil when the device does not answer.
+    static func details(of serial: String) -> Details? {
+        guard let adbPath = adbExecutablePath() else { return nil }
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: adbPath)
+        task.arguments = ["-s", serial, "shell", Details.command]
+        let pipe = Pipe()
+        task.standardInput = FileHandle.nullDevice
+        task.standardOutput = pipe
+        task.standardError = FileHandle.nullDevice
+        do {
+            try task.run()
+            task.waitUntilExit(limit: 10)
+        } catch {
+            return nil
+        }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        guard task.terminationStatus == 0 else { return nil }
+        return Details(output: String(data: data, encoding: .utf8) ?? "")
+    }
+
+    /// Looks like adb over a network that is not encrypted: `adb tcpip`, unlike
+    /// Android's own wireless debugging when it was found by name, or Tailscale
+    /// (100.64/10). With an address on the local network it can be either; only
+    /// the device's Details tell.
     static func isOpenNetwork(_ serial: String) -> Bool {
         if serial.hasSuffix("._adb-tls-connect._tcp") { return false }
         if serial.hasSuffix("._adb._tcp") { return true }
-        guard let colon = serial.lastIndex(of: ":"), Int(serial[serial.index(after: colon)...]) != nil else { return false }
+        guard let colon = serial.lastIndex(of: ":"), networkPort(serial) != nil else { return false }
         let host = serial[..<colon]
         if host == "localhost" || host.hasPrefix("127.") { return false }
         let octets = host.split(separator: ".").compactMap { Int($0) }
