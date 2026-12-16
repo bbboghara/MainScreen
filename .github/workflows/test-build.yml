@@ -25,6 +25,8 @@ jobs:
         env:
           KEY: ${{ secrets.TEST_KEYSTORE_B64 }}
         run: |
+          # Gradle looks for the key elsewhere on these machines unless told where.
+          echo "ANDROID_USER_HOME=$HOME/.android" >> "$GITHUB_ENV"
           mkdir -p ~/.android
           printf '%s' "$KEY" | base64 -d > ~/.android/debug.keystore
 
@@ -33,6 +35,12 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew testDebugUnitTest assembleDebug
+
+      - name: Check the signing key
+        run: |
+          signer=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$signer" verify --print-certs AndroidClient/app/build/outputs/apk/debug/*.apk | tee certs.txt
+          grep -q 6710bb5893a220efe2de07733405797dc41225930a6f60e6df143483a3298bef certs.txt
 
       - name: Lint
         if: always()
