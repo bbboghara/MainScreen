@@ -215,7 +215,6 @@ class TypedText {
         to: Int,
     ): Int = if (to >= from) characters(text.substring(from, to)) else -characters(text.substring(to, from))
 
-
     private fun isBoundary(
         text: String,
         at: Int,
