@@ -1181,7 +1181,7 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Enable Touch Input")
                             .font(.system(size: 12, weight: .medium))
-                        Text("Control the Mac from the tablet: touch, and typing over USB or a VPN")
+                        Text("Control the Mac from the tablet with touch and typing")
                             .font(.system(size: 10))
                             .foregroundColor(.secondary)
                     }
