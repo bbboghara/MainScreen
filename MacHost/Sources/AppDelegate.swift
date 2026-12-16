@@ -51,6 +51,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var cancellables = Set<AnyCancellable>()
     private var permissionCheckTimer: Timer?
     private var statusRefreshTimer: Timer?
+    private var openAdbAttached = false
     private var lastUSBStatus: String?
     /// Reentrancy latch for startServer() — a second Start (double-clicked menu
     /// item, auto-start racing a manual click) must not build a second virtual
@@ -185,6 +186,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                     debugLog("USB status: \(usbStatus)")
                 }
 
+                self.openAdbAttached = devices.contains(where: StatusDetector.isOpenNetwork)
+                self.streamingServer?.openAdbAttached = self.openAdbAttached
                 self.settings.usbDeviceConnected = isConnected
                 self.settings.adbReverseConfigured = reverseOK
 
@@ -727,8 +730,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.handleTouch(x: x, y: y, action: action, pointerCount: pointerCount, x2: x2, y2: y2)
             }
 
-            streamingServer?.onTyping = { [weak self] input in
-                self?.keyboard.handle(input)
+            streamingServer?.openAdbAttached = openAdbAttached
+            streamingServer?.onTyping = { [weak self, weak server = streamingServer] input in
+                // Checked again: a key that was on its way here when touch was
+                // switched off or the server stopped would stay down.
+                guard let self = self, self.settings.touchEnabled,
+                      let server = server, self.streamingServer === server else { return }
+                self.keyboard.handle(input)
             }
 
             streamingServer?.onStats = { [weak self] fps, mbps in

@@ -54,6 +54,23 @@ final class TypingTests: XCTestCase {
         XCTAssertEqual(TypingStatus.of(link: .usb, inputEnabled: true, trusted: false), .needsAccessibility)
     }
 
+    func testAdbOverPlainWiFiIsNotUSB() {
+        XCTAssertEqual(TypingStatus.of(link: .usb, openAdb: true, inputEnabled: true, trusted: true), .needsPrivateLink)
+        XCTAssertEqual(TypingStatus.of(link: .vpn, openAdb: true, inputEnabled: true, trusted: true), .allowed)
+        for serial in ["10.0.0.5:5555", "tablet.local:5555", "adb-AAA._adb._tcp"] {
+            XCTAssertTrue(StatusDetector.isOpenNetwork(serial), serial)
+        }
+        for serial in ["HA1ABCDE", "100.100.1.2:41000", "adb-AAA-x._adb-tls-connect._tcp", "emulator-5554", "localhost:5555"] {
+            XCTAssertFalse(StatusDetector.isOpenNetwork(serial), serial)
+        }
+    }
+
+    func testEveryCharacterHasAKeyWithCommand() {
+        for code in UInt8(32)...126 {
+            XCTAssertNotNil(KeyboardInjector.keyCode(for: Character(UnicodeScalar(code)), command: true), "\(code)")
+        }
+    }
+
     func testPiecesKeepCharactersWhole() {
         let family = "👨‍👩‍👧‍👦"
         let pieces = KeyboardInjector.pieces(of: "a\tb\n" + String(repeating: family, count: 5))
