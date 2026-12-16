@@ -37,6 +37,7 @@ What it adds to Side Screen:
 - **Sound on the tablet.** The tablet is on the Mac's list of sound outputs, next to speakers and earphones, and has a speaker button.
 - **Encrypted network connections.** Video, touch and typing are encrypted when both apps support it. The pairing key is not sent when connecting.
 - **Remote desktop over Tailscale.** See, hear, touch and type on the Mac when you are away from it.
+- **Switches to USB by itself** when you plug in the cable, and back to wireless when you unplug it.
 - **Several saved Macs** on one tablet, each with its own Connect button.
 - **A log that survives restarts** and says why USB is not connecting.
 
@@ -49,6 +50,8 @@ What it adds to Side Screen:
 ### USB-C or Wireless
 
 Two ways to connect, same picture quality. **USB-C** plugs in the cable for the lowest possible latency — adb-reverse port forwarding is set up automatically. **Wireless** lets you scan a QR code from the Mac once and the tablet auto-reconnects on every future launch over WiFi (5 GHz strongly recommended). Pairing gives the tablet a key made on your Mac; reset it any time to revoke access.
+
+**Switches to USB by itself.** Plug in the cable while connected wirelessly, and the picture moves to USB after a short pause. Unplug it, and the tablet goes back to wireless. This needs USB debugging on the tablet and a Mac that accepts both: **USB** mode with **Allow paired tablets over Wi-Fi when no monitor is connected** turned on, and no monitor. Turn it off with **Switch to USB automatically** in the tablet's settings.
 
 ### Remote Desktop with Tailscale
 
