@@ -11,7 +11,8 @@ permissions:
 
 jobs:
   test:
-    runs-on: macos-15
+    # Apple silicon runners are often out of capacity: jobs time out in the queue.
+    runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
