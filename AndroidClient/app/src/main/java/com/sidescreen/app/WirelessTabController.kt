@@ -181,6 +181,7 @@ class WirelessTabController(
                 port = parsed.port,
                 tokenB64 = SavedMac.encodeToken(parsed.token),
                 altHosts = parsed.altHosts,
+                encrypts = parsed.encrypts,
             )
         nameThenConnect(mac)
     }
@@ -194,8 +195,10 @@ class WirelessTabController(
         port: Int,
         token: ByteArray,
         macName: String,
+        encrypted: Boolean,
     ) {
-        nameThenConnect(storage.add(SavedMac(macName, host, port, SavedMac.encodeToken(token))))
+        val mac = SavedMac(macName, host, port, SavedMac.encodeToken(token), encrypts = encrypted)
+        nameThenConnect(storage.add(mac))
     }
 
     private fun nameThenConnect(mac: SavedMac) {
@@ -217,6 +220,9 @@ class WirelessTabController(
         onConnectRequested(latest, defaultDeviceName(activity))
     }
 
+    /** A Mac saved with this address has encrypted before. */
+    fun hasEncrypted(host: String): Boolean = storage.all().any { it.encrypts && host in it.addresses }
+
     /** The Mac whose connection dropped, as it is saved now; null when there is nothing to go back to. */
     fun reconnectTarget(): SavedMac? = current?.let { mac -> storage.all().firstOrNull { it.id == mac.id } }
 
@@ -229,8 +235,7 @@ class WirelessTabController(
 
     fun onConnectError(error: StreamClient.WirelessConnectError) {
         val name = current?.displayName ?: "your Mac"
-        // The same token would only be turned down again.
-        val canRetry = error !is StreamClient.WirelessConnectError.TokenRejected
+        val canRetry = error.mayPass
         views.retryButton.visibility = if (canRetry) View.VISIBLE else View.GONE
         when (error) {
             is StreamClient.WirelessConnectError.NetworkUnreachable -> {
@@ -251,6 +256,11 @@ class WirelessTabController(
                 views.repairMessage.text =
                     "Couldn't complete the secure handshake with $name. Try again, or scan the QR code again."
             }
+            is StreamClient.WirelessConnectError.NotEncrypted -> {
+                views.repairTitle.text = "⚠ Not encrypted"
+                views.repairMessage.text =
+                    "$name encrypted the connection before, but not now. Update the app on the Mac."
+            }
         }
         transition(State.REPAIR_NEEDED)
     }
@@ -268,9 +278,13 @@ class WirelessTabController(
      * The Mac accepted the tablet, so what was used to get there is worth saving.
      *
      * @param ip the address that answered, which is the VPN one away from home.
+     * @param encrypted remembered, so that it cannot be switched off unnoticed later
      */
-    fun onConnectSuccess(ip: String?) {
-        val mac = current?.let { storage.add(it) }
+    fun onConnectSuccess(
+        ip: String?,
+        encrypted: Boolean,
+    ) {
+        val mac = current?.let { storage.add(it.copy(encrypts = it.encrypts || encrypted)) }
         current = mac
         views.connectedMacName.text = mac?.displayName ?: SavedMac.FALLBACK_NAME
         views.connectedMacIp.text = ip ?: mac?.host ?: "—"

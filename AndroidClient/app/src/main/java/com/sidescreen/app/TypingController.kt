@@ -123,7 +123,7 @@ class TypingController(
                 TypingStatus.NOT_PAIRED ->
                     "To type over USB, pair this tablet with the Mac once: choose Wireless in both apps."
                 TypingStatus.NEEDS_PRIVATE_LINK ->
-                    "Typing needs USB or a VPN such as Tailscale. Plain Wi-Fi is not encrypted."
+                    "This connection is not encrypted. To type, update the Mac app, or use USB or Tailscale."
                 TypingStatus.INPUT_OFF ->
                     "Touch input is switched off in the Mac app's settings, and typing with it."
                 TypingStatus.NEEDS_ACCESSIBILITY ->

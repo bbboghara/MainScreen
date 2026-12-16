@@ -36,6 +36,15 @@ class SavedMacsTest {
         assertEquals(listOf(token(9)), added.list.map { it.tokenB64 })
     }
 
+    @Test fun aMacThatEncryptedIsRememberedAsSuch() {
+        val saved = mac().copy(encrypts = true)
+        assertTrue(SavedMacs.add(listOf(saved), saved).mac.encrypts)
+        // Paired again with the QR code of an older Mac app.
+        assertFalse(SavedMacs.add(listOf(saved), mac(host = "192.168.1.77")).mac.encrypts)
+        assertTrue(SavedMacs.decode(SavedMacs.encode(listOf(saved))).single().encrypts)
+        assertFalse(SavedMacs.decode(SavedMacs.encode(listOf(mac()))).single().encrypts)
+    }
+
     @Test fun anotherMacOnAReusedAddressStaysSeparate() {
         val added = SavedMacs.add(listOf(mac()), mac(name = "MacBook", fill = 2))
         assertEquals(2, added.list.size)

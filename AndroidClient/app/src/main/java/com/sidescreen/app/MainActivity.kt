@@ -1397,7 +1397,8 @@ class MainActivity : AppCompatActivity() {
             // receive loop returns (that runs AFTER disconnect, causing
             // a stale CONNECTED transition that hides the saved Macs).
             if (prefs.connectionMode == ConnectionMode.WIRELESS) {
-                wirelessController.onConnectSuccess(client.connectedHost)
+                if (client.isEncrypted) acceptsUnencrypted = false
+                wirelessController.onConnectSuccess(client.connectedHost, client.isEncrypted)
             }
         } else {
             stopPingTimer()
@@ -1413,6 +1414,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ==================== Reconnecting ====================
+
+    /** The user chose to go without encryption, which then also holds for reconnecting by itself. */
+    private var acceptsUnencrypted = false
 
     private fun onSessionEnded(client: StreamClient) {
         if (!wantsConnection) {
@@ -1466,7 +1470,12 @@ class MainActivity : AppCompatActivity() {
         if (mac == null) {
             disconnect()
         } else {
-            connectWireless(mac, WirelessTabController.defaultDeviceName(applicationContext), again = true)
+            connectWireless(
+                mac,
+                WirelessTabController.defaultDeviceName(applicationContext),
+                again = true,
+                mustEncrypt = mac.encrypts && !acceptsUnencrypted,
+            )
         }
     }
 
@@ -1594,13 +1603,19 @@ class MainActivity : AppCompatActivity() {
                     lifecycleScope.launch(Dispatchers.IO) {
                         try {
                             val client = StreamClient(host, port!!, applicationContext)
-                            val result = client.pairWithCode(code, deviceName)
+                            val result = client.pairWithCode(code, deviceName, wirelessController.hasEncrypted(host))
                             // Dialog dismissed mid-flight (Cancel/back): drop the
                             // token instead of silently connecting.
                             ensureActive()
                             runOnUiThread {
                                 dialog.dismiss()
-                                wirelessController.onCodePairComplete(host, port, result.token, result.macName)
+                                wirelessController.onCodePairComplete(
+                                    host,
+                                    port,
+                                    result.token,
+                                    result.macName,
+                                    result.encrypted,
+                                )
                             }
                         } catch (e: StreamClient.PairingError) {
                             showPairError(
@@ -1618,6 +1633,9 @@ class MainActivity : AppCompatActivity() {
                                     is StreamClient.WirelessConnectError.NetworkUnreachable ->
                                         "No response from $host:$port. Check both devices are " +
                                             "on the same WiFi and the Mac app is running."
+                                    is StreamClient.WirelessConnectError.NotEncrypted ->
+                                        "This Mac encrypted the connection before, but not now. Update " +
+                                            "its app, or delete it from the list and pair again."
                                     else -> "Connection error — try again."
                                 },
                             )
@@ -1641,13 +1659,15 @@ class MainActivity : AppCompatActivity() {
         mac: SavedMac,
         deviceName: String,
         again: Boolean = false,
+        mustEncrypt: Boolean = mac.encrypts,
     ) {
+        if (!again) acceptsUnencrypted = !mustEncrypt
         val client = StreamClient(mac.host, mac.port, applicationContext, mac.altHosts)
         beginConnection(client, again)
         lifecycleScope.launch(Dispatchers.IO) {
             log("Connecting wirelessly to ${mac.host}:${mac.port}...")
             try {
-                client.connectWireless(mac.token, deviceName)
+                client.connectWireless(mac.token, deviceName, mustEncrypt)
                 // NOTE: onConnectSuccess is fired from onConnectionStatus(true)
                 // right after handshake OK — not here. This line runs AFTER the
                 // receive loop exits, i.e. AFTER disconnect.
@@ -1658,11 +1678,29 @@ class MainActivity : AppCompatActivity() {
                 log("Wireless connect failed: ${e.message}")
                 val error =
                     e as? StreamClient.WirelessConnectError ?: StreamClient.WirelessConnectError.NetworkUnreachable
-                // The same token would only be turned down again.
-                val canRetry = error !is StreamClient.WirelessConnectError.TokenRejected
-                onConnectFailed(client, canRetry) { wirelessController.onConnectError(error) }
+                onConnectFailed(client, error.mayPass) {
+                    wirelessController.onConnectError(error)
+                    if (error is StreamClient.WirelessConnectError.NotEncrypted) offerUnencrypted(mac, deviceName)
+                }
             }
         }
+    }
+
+    /** This tablet may be the Mac's only screen, so the way in after going back to an older Mac app. */
+    private fun offerUnencrypted(
+        mac: SavedMac,
+        deviceName: String,
+    ) {
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Connect without encryption?")
+            .setMessage(
+                "${mac.displayName} encrypted the connection before, but not now. That is expected if an older " +
+                    "version of the Mac app is installed.\n\nIf not, someone on this network may be trying to get " +
+                    "in: connecting would give them the pairing key.",
+            )
+            .setPositiveButton("Cancel", null)
+            .setNegativeButton("Connect anyway") { _, _ -> connectWireless(mac, deviceName, mustEncrypt = false) }
+            .show()
     }
 
     private fun connect(
