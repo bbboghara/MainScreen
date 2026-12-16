@@ -353,7 +353,7 @@ struct SettingsView: View {
                           color: settings.displayCreated ? .green : .secondary,
                           hint: "The macOS virtual display we render into. Created when you click Start; the tablet streams its pixels.")
                 StatusRow(title: "Client Connected",
-                          status: settings.clientLink.map { "Over \($0.label)" } ?? "No",
+                          status: settings.clientLinkLabel.map { "Over \($0)" } ?? "No",
                           color: settings.clientConnected ? .green : .secondary,
                           hint: "Whether the Android client app currently has an active stream session, and how it is connected right now.")
                 StatusRow(title: "Open for",
@@ -397,10 +397,10 @@ struct SettingsView: View {
                               status: settings.adbReverseConfigured ? "OK" : "Pending",
                               color: settings.adbReverseConfigured ? .green : (showsWiFiRows ? .secondary : .orange),
                               hint: "Whether `adb reverse tcp:\(settings.port) tcp:\(settings.port)` is currently configured. The Mac app sets this up automatically when you click Start. Goes green within ~2 seconds after the tablet is plugged in and authorized.")
-                    StatusRow(title: "USB device",
-                              status: settings.usbDeviceConnected ? "Detected" : "Not detected",
-                              color: settings.usbDeviceConnected ? .green : (showsWiFiRows ? .secondary : .red),
-                              hint: "An Android device authorized for ADB and visible to your Mac. Plug in via USB-C and tap Allow on the device's USB debugging prompt.")
+                    StatusRow(title: "Tablet link",
+                              status: settings.adbLink?.label ?? "Not detected",
+                              color: settings.adbLink != nil ? .green : (showsWiFiRows ? .secondary : .red),
+                              hint: "How adb reaches the tablet: by USB cable or Android's wireless debugging. The cable is used when both are there. Plug in via USB-C and tap Allow on the device's USB debugging prompt.")
                 }
                 if showsWiFiRows {
                     StatusRow(title: "WiFi",
@@ -560,7 +560,7 @@ struct SettingsView: View {
                         VStack(alignment: .leading, spacing: 1) {
                             Text("Main Screen")
                                 .font(.system(size: 11, weight: .medium))
-                            Text(settings.clientLink.map { "Streaming to a tablet over \($0.label)" }
+                            Text(settings.clientLinkLabel.map { "Streaming to a tablet over \($0)" }
                                  ?? (settings.isRunning ? "Waiting for a tablet" : "Not running"))
                                 .font(.system(size: 9))
                                 .foregroundColor(.secondary)
@@ -1754,6 +1754,11 @@ class DisplaySettings: ObservableObject {
     @Published var displayCreated = false
     /// How the streaming tablet is connected; nil when none is.
     @Published var clientLink: ClientLink?
+    /// What carried the streaming tablet's USB connection when it was made.
+    @Published var clientAdbLink: AdbLink?
+    var clientLinkLabel: String? {
+        clientLink == .usb ? (clientAdbLink?.label ?? ClientLink.usb.label) : clientLink?.label
+    }
     var clientConnected: Bool { clientLink != nil }
     /// Device name of the wireless client currently streaming (nil when none).
     /// WirelessSection reads this to show a "Connected" badge on the matching row.
@@ -1771,7 +1776,8 @@ class DisplaySettings: ObservableObject {
     @Published var displaysHaveSeparateSpaces = true
     @Published var adbInstalled = false
     @Published var adbReverseConfigured = false
-    @Published var usbDeviceConnected = false
+    /// How adb reaches a tablet right now; nil when it reaches none.
+    @Published var adbLink: AdbLink?
     @Published var wifiConnected = false
     @Published var listeningAddress: String?
     @Published var isRunning = false

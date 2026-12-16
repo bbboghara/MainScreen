@@ -37,4 +37,24 @@ final class ConnectionPolicyTests: XCTestCase {
         XCTAssertFalse(MonitorDetector.hasMonitor(vendorIDs: [VirtualDisplayManager.vendorID]))
         XCTAssertTrue(MonitorDetector.hasMonitor(vendorIDs: [VirtualDisplayManager.vendorID, 0x10AC]))
     }
+
+    func testTheUSBConnectionIsNamedAfterWhatCarriesIt() {
+        XCTAssertNil(AdbLink.of([]))
+        XCTAssertEqual(AdbLink.of(["HA1ABCDE"]), .cable)
+        XCTAssertEqual(AdbLink.of(["100.100.1.2:41000"]), .wirelessDebugging)
+        XCTAssertEqual(AdbLink.of(["adb-AAA-x._adb-tls-connect._tcp"]), .wirelessDebugging)
+        XCTAssertEqual(AdbLink.of(["10.0.0.5:5555"]), .openNetwork)
+        XCTAssertEqual(AdbLink.of(["100.100.1.2:41000", "HA1ABCDE"]), .cable, "the cable is preferred")
+    }
+
+    func testTheClientLabelSaysCableOrWirelessDebugging() {
+        let settings = DisplaySettings()
+        XCTAssertNil(settings.clientLinkLabel)
+        settings.clientLink = .usb
+        XCTAssertEqual(settings.clientLinkLabel, "USB")
+        settings.clientAdbLink = .wirelessDebugging
+        XCTAssertEqual(settings.clientLinkLabel, "Wireless debugging")
+        settings.clientLink = .vpn
+        XCTAssertEqual(settings.clientLinkLabel, ClientLink.vpn.label, "adb says nothing about Wi-Fi")
+    }
 }

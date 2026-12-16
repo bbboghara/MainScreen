@@ -14,6 +14,27 @@ enum ClientLink {
     }
 }
 
+/// What carries the "USB" connection. It goes through adb, which a cable or
+/// Android's wireless debugging can provide.
+enum AdbLink {
+    case cable, wirelessDebugging, openNetwork
+
+    var label: String {
+        switch self {
+        case .cable: return "USB cable"
+        case .wirelessDebugging: return "Wireless debugging"
+        case .openNetwork: return "Network debugging"
+        }
+    }
+
+    /// The Mac sends new connections through the cable when there is one.
+    static func of(_ serials: [String]) -> AdbLink? {
+        if serials.isEmpty { return nil }
+        if serials.contains(where: { !StatusDetector.isNetwork($0) }) { return .cable }
+        return serials.contains(where: StatusDetector.isOpenNetwork) ? .openNetwork : .wirelessDebugging
+    }
+}
+
 /// What the running server accepts. Normally that is the chosen connection
 /// mode; with the fallback switched on and no monitor attached, a tablet may
 /// be the only way to see this Mac, so both ways in are open. The fallback
