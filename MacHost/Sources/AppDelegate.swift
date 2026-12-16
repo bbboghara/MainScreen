@@ -72,6 +72,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// item, auto-start racing a manual click) must not build a second virtual
     /// display / server. Main-actor confined.
     private var isStartingServer = false
+    /// One adb status check at a time: a slow adb must not pile them up.
+    private var isCheckingUSB = false
+    /// Counts starts and stops, so that a retry planned before one is dropped.
+    private var serverGeneration = 0
+    private var failedStarts = 0
+    /// The mode the server was started for.
+    private var launchedMode: ConnectionMode?
+    /// Profile switches run one after the other, and only the newest tablet
+    /// is released to stream.
+    private var profileSwitch: Task<Void, Never>?
+    private var profileRequest = 0
     /// The effective refresh rate the running pipeline was built with — lets
     /// the refresh-rate observer skip restarts that would change nothing.
     private var lastAppliedRefreshRate: Int?
@@ -168,6 +179,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             pairedDeviceStore.upsert(name: name, lastConnected: Date())
         }
 
+        guard !isCheckingUSB else { return }
+        isCheckingUSB = true
         let port = Int(settings.port)
         Task.detached { [weak self] in
             let devices = StatusDetector.usbDevices()
@@ -176,7 +189,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 && devices.allSatisfy { StatusDetector.adbReverseConfigured(port: port, serial: $0) }
             await MainActor.run { [weak self] in
                 guard let self = self else { return }
-                
+                self.isCheckingUSB = false
+
                 let isConnected = !devices.isEmpty
 
                 self.settings.usbDeviceConnected = isConnected
@@ -229,7 +243,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         currentWirelessDevice = nil
         settings.currentWirelessDevice = nil
         guard let server = streamingServer else { return }
+        let offersPairing = server.expectedPairingCode != nil
         server.revokeAuthToken(replacement: server.expectedAuthToken == nil ? nil : token)
+        if offersPairing { rotatePairingCode(on: server) }
     }
 
     @MainActor
@@ -538,7 +554,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
             do {
                 try process.run()
-                process.waitUntilExit()
+                process.waitUntilExit(limit: 10)
 
                 let data = pipe.fileHandleForReading.readDataToEndOfFile()
                 let output = String(data: data, encoding: .utf8) ?? ""
@@ -590,15 +606,24 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let canStart = await MainActor.run { () -> Bool in
             guard !isStartingServer, !settings.isRunning else { return false }
             isStartingServer = true
+            serverGeneration += 1
             return true
         }
         guard canStart else {
             debugLog("startServer() ignored — already starting or already running")
             return
         }
-        defer {
-            Task { @MainActor [weak self] in self?.isStartingServer = false }
+        await launchServer()
+        await MainActor.run {
+            isStartingServer = false
+            // The mode was changed while the server was starting for the old one.
+            if settings.isRunning, settings.connectionMode != launchedMode {
+                restartRunningServer(reason: "Connection mode changed during start")
+            }
         }
+    }
+
+    private func launchServer() async {
         debugLog("🚀 startServer() invoked. Check permission: \(settings.hasScreenRecordingPermission)")
         guard settings.hasScreenRecordingPermission else {
             debugLog("❌ startServer aborted: Missing Screen Recording permission")
@@ -617,17 +642,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
 
             let policy = connectionPolicy()
+            launchedMode = policy.mode
 
-            // Run ADB setup (when USB is in use) and display init wait in parallel.
+            // Not awaited: the server has to open for Wi-Fi even if adb hangs.
             // For wireless alone, skip ADB entirely — the auth handshake gates LAN connections instead.
-            await withTaskGroup(of: Void.self) { group in
-                if policy.usesUSB {
-                    group.addTask { await self.setupADBReverse() }
-                } else {
-                    debugLog("Wireless mode: skipping ADB setup")
-                }
-                group.addTask { try? await Task.sleep(nanoseconds: 500_000_000) }
+            if policy.usesUSB {
+                Task { await self.setupADBReverse() }
+            } else {
+                debugLog("Wireless mode: skipping ADB setup")
             }
+            // Let macOS bring the new display up.
+            try? await Task.sleep(nanoseconds: 500_000_000)
 
             manager.restoreDisplayPosition()
             screenCapture = try await makeCapture(for: manager)
@@ -642,9 +667,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 configurePairingCode(on: streamingServer)
             }
             // Always set: Wi-Fi can open later, when the monitor goes away.
-            streamingServer?.onWirelessClientPaired = { [weak self] deviceName in
+            streamingServer?.onWirelessClientPaired = { [weak self, weak server = streamingServer] deviceName in
                 guard let self = self else { return }
                 Task { @MainActor in
+                    guard let server = server, self.streamingServer === server else { return }
                     self.currentWirelessDevice = deviceName
                     self.settings.currentWirelessDevice = deviceName
                     self.pairedDeviceStore.upsert(name: deviceName, lastConnected: Date())
@@ -653,13 +679,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             configureDisplayGeometry(on: streamingServer, for: manager)
             streamingServer?.onPrepareForClient = { [weak self] key, name in
                 guard let self = self, let key = key else { return true }
-                Task { @MainActor in await self.prepareProfile(key: key, name: name) }
+                Task { @MainActor in self.queueProfile(key: key, name: name) }
                 return false
             }
-            streamingServer?.onClientConnected = { [weak self] link in
+            streamingServer?.onClientConnected = { [weak self, weak server = streamingServer] link in
                 guard let self = self else { return }
                 self.screenCapture?.requestKeyframeOrReplayCachedFrame(force: true)
                 Task { @MainActor in
+                    // Late news from a server that was stopped meanwhile.
+                    guard let server = server, self.streamingServer === server else { return }
                     self.settings.clientLink = link
                 }
             }
@@ -720,11 +748,21 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                     userInfo: [NSLocalizedDescriptionKey: "The streaming server could not be created."]
                 )
             }
+            server.onListenerFailed = { [weak self, weak server] in
+                Task { @MainActor in
+                    // During start() the error itself is handled below.
+                    guard let self = self, let server = server, self.streamingServer === server else { return }
+                    self.restartRunningServer(reason: "The listener failed")
+                }
+            }
             try await server.start()
             startStreaming(to: server)
 
             await MainActor.run {
                 settings.isRunning = true
+                failedStarts = 0
+                // A monitor may have come or gone during the start.
+                applyWiFiAccess(connectionPolicy())
             }
 
             print("✅ Server started on port \(settings.port)")
@@ -732,6 +770,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             print("❌ Failed to start: \(error)")
             await MainActor.run {
                 self.tearDownServerResources(saveDisplayPosition: false)
+                // Nobody could see an alert, let alone press Start.
+                guard MonitorDetector.hasMonitor() else {
+                    debugLog("❌ Start failed without a monitor: \(error.localizedDescription)")
+                    self.retryStart()
+                    return
+                }
 
                 let alert = NSAlert()
                 alert.messageText = "Failed to Start Server"
@@ -810,7 +854,34 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         )
     }
 
+    /// Try again by itself, later each time: without a monitor the tablet is
+    /// the only way to see this Mac, so giving up would leave it unreachable.
+    @MainActor
+    private func retryStart() {
+        failedStarts += 1
+        let wait = min(UInt64(failedStarts) * 5, 30)
+        let generation = serverGeneration
+        debugLog("Trying to start again in \(wait) s")
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: wait * 1_000_000_000)
+            guard let self = self, self.serverGeneration == generation else { return }
+            await self.startServer()
+        }
+    }
+
     // MARK: - Per-tablet profiles
+
+    @MainActor
+    private func queueProfile(key: String, name: String) {
+        profileRequest += 1
+        let request = profileRequest
+        let previous = profileSwitch
+        profileSwitch = Task { @MainActor [weak self] in
+            await previous?.value
+            guard let self = self, request == self.profileRequest else { return }
+            await self.prepareProfile(key: key, name: name, request: request)
+        }
+    }
 
     /// A tablet identified itself and its stream is held until this returns
     /// it to the server. Its profile is applied first: nothing to do when it
@@ -820,9 +891,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// without a profile starts from the current settings, i.e. the last
     /// profile used.
     @MainActor
-    private func prepareProfile(key: String, name: String) async {
+    private func prepareProfile(key: String, name: String, request: Int) async {
         guard let server = streamingServer else { return }
-        defer { server.resumeProtocolStartup() }
+        // A newer tablet is held for its own profile, which comes next.
+        defer { if request == profileRequest { server.resumeProtocolStartup() } }
 
         // Flush whatever the current settings belong to (the last tablet, or
         // one that never disconnected cleanly) before they are replaced.
@@ -850,8 +922,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             do {
                 try await rebuildDisplay(for: server)
             } catch {
-                debugLog("❌ Profile switch failed: \(error) — stopping server")
-                stopServer()
+                // Stopped in the meantime: that is why it failed.
+                guard streamingServer === server else { return }
+                debugLog("❌ Profile switch failed: \(error) — restarting server")
+                restartRunningServer(reason: "Profile switch failed")
             }
         } else {
             debugLog("Profile \(displayName): applied live")
@@ -915,8 +989,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         server.onPairingCodeExhausted = { [weak self, weak server] in
-            debugLog("Pairing attempt budget exhausted — rotating code")
-            self?.rotatePairingCode(on: server)
+            // Without a pause the code could be guessed by trying for hours.
+            debugLog("Pairing attempt budget exhausted — new code in 30 s")
+            Task { @MainActor in
+                self?.settings.pairingCode = nil
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                guard let self = self, let server = server, self.streamingServer === server,
+                      server.expectedPairingCode == nil else { return }
+                self.rotatePairingCode(on: server)
+            }
         }
     }
 
@@ -957,6 +1038,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func stopServer() {
+        serverGeneration += 1
         tearDownServerResources(saveDisplayPosition: true)
         syncCurrentProfile()
         activeProfileKey = nil

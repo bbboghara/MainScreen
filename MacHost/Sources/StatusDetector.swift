@@ -1,6 +1,21 @@
 import Foundation
 import SystemConfiguration
 
+extension Process {
+    /// Waits for the process, and ends it if it takes longer than `limit`
+    /// seconds: adb can hang, and what waits for it would hang with it.
+    func waitUntilExit(limit: Double) {
+        let timeout = DispatchWorkItem { [self] in
+            guard isRunning else { return }
+            debugLog("\(executableURL?.lastPathComponent ?? "Process") took over \(Int(limit)) s — ending it")
+            kill(processIdentifier, SIGKILL)
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + limit, execute: timeout)
+        waitUntilExit()
+        timeout.cancel()
+    }
+}
+
 enum StatusDetector {
     static func adbInstalled() -> Bool {
         return adbExecutablePath() != nil
@@ -24,7 +39,7 @@ enum StatusDetector {
         task.standardError = Pipe()
         do {
             try task.run()
-            task.waitUntilExit()
+            task.waitUntilExit(limit: 10)
         } catch {
             return []
         }
@@ -50,7 +65,7 @@ enum StatusDetector {
         task.standardError = Pipe()
         do {
             try task.run()
-            task.waitUntilExit()
+            task.waitUntilExit(limit: 10)
         } catch {
             return false
         }
@@ -86,7 +101,7 @@ enum StatusDetector {
         task.standardError = Pipe()
         do {
             try task.run()
-            task.waitUntilExit()
+            task.waitUntilExit(limit: 10)
             let data = pipe.fileHandleForReading.readDataToEndOfFile()
             if let out = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
                !out.isEmpty,

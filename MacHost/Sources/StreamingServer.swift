@@ -40,6 +40,10 @@ private enum WireMessage {
     /// BEFORE type 8, so the host knows which profile to apply before the
     /// display config goes out.
     static let clientIdentity: UInt8 = 18
+    /// Server→client, payload-free: another tablet has taken this one's place.
+    /// The last thing sent before the connection closes, so an app that does
+    /// not know it disconnects as it would have anyway.
+    static let replaced: UInt8 = 19
 }
 
 private extension String {
@@ -205,6 +209,8 @@ class StreamingServer {
     var onTouchEvent: ((Float, Float, Int, Int, Float, Float) -> Void)?
     var onStats: ((Double, Double) -> Void)?
     var onKeyframeRequested: ((Bool) -> Void)?
+    /// The listener broke, during start() or later: no tablet can connect.
+    var onListenerFailed: (() -> Void)?
     // Whether host wants to receive touch events from client. Ping/pong is
     // handled regardless. When false, incoming touch frames are dropped
     // immediately without parsing or dispatching to main queue.
@@ -325,6 +331,11 @@ class StreamingServer {
             // Optimize TCP for low-latency streaming
             if let tcpOptions = params.defaultProtocolStack.transportProtocol as? NWProtocolTCP.Options {
                 tcpOptions.noDelay = true  // Disable Nagle's algorithm
+                // A tablet that vanishes (battery, out of range) never says so.
+                tcpOptions.enableKeepalive = true
+                tcpOptions.keepaliveIdle = 10
+                tcpOptions.keepaliveInterval = 5
+                tcpOptions.keepaliveCount = 3
             }
 
             newListener = try NWListener(using: params, on: NWEndpoint.Port(integerLiteral: port))
@@ -361,6 +372,7 @@ class StreamingServer {
                 startupGate.resolve(
                     .failure(StreamingServerStartError.listenerFailed(port: self.port, underlying: error))
                 )
+                self.onListenerFailed?()
             case .cancelled:
                 startupGate.resolve(
                     .failure(StreamingServerStartError.cancelledBeforeReady(port: self.port))
@@ -433,7 +445,11 @@ class StreamingServer {
 
     /// Switch to a new token (nil while Wi-Fi is closed) and drop every
     /// network client let in with the old one. USB clients are untouched.
+    ///
+    /// The pairing code goes first: redeemed after the swap, one that was on
+    /// screen before the reset would hand out the new token.
     func revokeAuthToken(replacement: Data?) {
+        expectedPairingCode = nil
         expectedAuthToken = replacement
         networkQueue.async { [weak self] in
             guard let self = self else { return }
@@ -464,7 +480,12 @@ class StreamingServer {
         if let oldConnection = connection {
             debugLog("New client admitted — replacing the current one")
             connectionEnded(oldConnection)
-            oldConnection.cancel()
+            // Without this the old tablet would reconnect and take the place back.
+            oldConnection.send(content: Data([WireMessage.replaced]), completion: .contentProcessed { _ in
+                oldConnection.cancel()
+            })
+            // A link that died cannot take the message.
+            networkQueue.asyncAfter(deadline: .now() + 1) { oldConnection.cancel() }
         }
 
         connectionReady = false

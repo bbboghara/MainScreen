@@ -206,6 +206,52 @@ final class StreamingServerAdmissionTests: XCTestCase {
     }
 
     /// A probe whose app was frozen half way looks like a silent old client.
+    /// The code was on screen before the reset, so whoever is being locked
+    /// out may have read it: it must not hand out the new token.
+    func testTokenResetAlsoVoidsThePairingCode() async throws {
+        let host = try lanHost()
+        let (server, port) = try await makeServer()
+        defer { server.stop() }
+        let fresh = Data(repeating: 8, count: 32)
+        let hello = { (code: String) in
+            Data(HandshakeCodec.pairingRequestMagic) + Data(code.utf8) + Data(count: 32 - code.utf8.count)
+                + Data([3]) + Data("Tab".utf8)
+        }
+
+        server.expectedPairingCode = "12345678"
+        server.revokeAuthToken(replacement: fresh)
+        let stale = Client(host: host, port: port)
+        stale.send(hello("12345678"))
+        try await eventually("stale code answered") { stale.isClosed }
+        XCTAssertNil(stale.received.range(of: fresh))
+
+        // The same request with a code issued after the reset does work.
+        server.expectedPairingCode = "87654321"
+        let paired = Client(host: host, port: port)
+        paired.send(hello("87654321"))
+        try await eventually("new code answered") { paired.isClosed }
+        XCTAssertNotNil(paired.received.range(of: fresh))
+    }
+
+    func testAReplacedTabletIsToldSo() async throws {
+        let (server, port) = try await makeServer()
+        defer { server.stop() }
+        let first = Client(host: "127.0.0.1", port: port)
+        first.send(Data([8]))
+        try await eventually("first streams") { first.received.count >= 13 }
+        let second = Client(host: "127.0.0.1", port: port)
+        second.send(Data([8]))
+        try await eventually("first replaced") { first.isClosed }
+        XCTAssertEqual(first.received.last, 19)
+        XCTAssertFalse(second.isClosed)
+
+        // A server that merely stops must not say so: the tablet should come back.
+        try await eventually("second streams") { second.received.count >= 13 }
+        server.stop()
+        try await eventually("second closed") { second.isClosed }
+        XCTAssertNotEqual(second.received.last, 19)
+    }
+
     func testSilentUSBPeerDoesNotReplaceAStream() async throws {
         let (server, port) = try await makeServer()
         defer { server.stop() }

@@ -686,7 +686,11 @@ class ScreenCapture {
         // composites the cursor at all (the key defaults to false), so any
         // session that degrades to CGDisplayStream loses the pointer on the
         // tablet even when WindowServer is healthy.
-        let streamProps = [CGDisplayStream.showCursor as String: true] as CFDictionary
+        // The display may refresh faster than the rate that was chosen.
+        let streamProps = [
+            CGDisplayStream.showCursor as String: true,
+            CGDisplayStream.minimumFrameTime as String: 1.0 / Double(refreshRate)
+        ] as CFDictionary
 
         guard let displayStream = CGDisplayStream(
             dispatchQueueDisplay: displayID,
