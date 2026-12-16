@@ -83,7 +83,7 @@ Enable Gaming Boost for optimized settings: 1 Gbps bitrate, ultra-low latency en
 
 ### Customizable
 
-Configure the resolution (up to 4K/8K), and the frame rate, bitrate and sharpness separately for the USB cable and for wireless. **Auto** follows the speed and delay of the connection.
+Configure the resolution (up to 4K/8K), and the frame rate, bitrate and sharpness separately for the USB cable and for wireless. **Auto** sets bitrate, frame rate and sharpness from the speed and delay of the connection.
 
 <div align="center">
   <img src="resources/screenshots/mac_overview.png" alt="Mac app: Overview page" height="400"/>
