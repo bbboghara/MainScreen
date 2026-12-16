@@ -119,7 +119,9 @@ class TypingController(
     private fun explain(status: TypingStatus) {
         val message =
             when (status) {
-                TypingStatus.ALLOWED -> return
+                TypingStatus.ALLOWED, TypingStatus.NEEDS_PROOF -> return
+                TypingStatus.NOT_PAIRED ->
+                    "To type over USB, pair this tablet with the Mac once: choose Wireless in both apps."
                 TypingStatus.NEEDS_PRIVATE_LINK ->
                     "Typing needs USB or a VPN such as Tailscale. Plain Wi-Fi is not encrypted."
                 TypingStatus.INPUT_OFF ->

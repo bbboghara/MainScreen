@@ -77,6 +77,9 @@ class StreamClient(
     /** Whether the Mac lets this tablet type. Never called by Macs that cannot. */
     var onTypingStatus: ((TypingStatus) -> Unit)? = null
 
+    /** The keys of the Macs this tablet is paired with; over USB typing needs the right one. */
+    var pairedTokens: () -> List<ByteArray> = { emptyList() }
+
     /** Goes with everything typed, see TypingCodec on the Mac. */
     @Volatile private var typingSecret: ByteArray? = null
 
@@ -660,9 +663,9 @@ class StreamClient(
 
                         TypingWire.MESSAGE_STATUS -> {
                             val status = TypingStatus.of(input.readUnsignedByte())
-                            typingSecret = ByteArray(TypingWire.SECRET_LENGTH).also { input.readFully(it) }
+                            val extra = ByteArray(TypingWire.SECRET_LENGTH).also { input.readFully(it) }
                             diagLog("Typing on the Mac: $status")
-                            onTypingStatus?.invoke(status)
+                            onTypingAnswer(status, extra)
                         }
 
                         MESSAGE_REPLACED -> {
@@ -725,6 +728,23 @@ class StreamClient(
                 }
             } catch (_: Exception) {
             }
+        }
+    }
+
+    private fun onTypingAnswer(
+        status: TypingStatus,
+        extra: ByteArray,
+    ) {
+        typingSecret = if (status == TypingStatus.ALLOWED) extra else null
+        if (status != TypingStatus.NEEDS_PROOF) {
+            onTypingStatus?.invoke(status)
+            return
+        }
+        val tokens = pairedTokens()
+        if (tokens.isEmpty()) {
+            onTypingStatus?.invoke(TypingStatus.NOT_PAIRED)
+        } else {
+            sendTyping(TypingWire.encodeProofs(tokens, extra))
         }
     }
 
