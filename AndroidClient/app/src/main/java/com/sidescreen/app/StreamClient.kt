@@ -6,6 +6,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +52,13 @@ class StreamClient(
     /** Why the connection ended; meaningful once [onConnectionStatus] reported false. */
     @Volatile
     var sessionEnd = SessionEnd.LOST
+        private set
+
+    @Volatile private var connectedAt = 0L
+
+    /** How long the connection was up; set once it ended. */
+    @Volatile
+    var sessionLengthMs = 0L
         private set
 
     // Callback includes actual frame size (may differ from buffer.size due to pooling),
@@ -178,6 +186,7 @@ class StreamClient(
 
     /** Reports the connection and receives until it ends. */
     private suspend fun stream() {
+        connectedAt = SystemClock.elapsedRealtime()
         isConnected = true
         if (isClosed) return
         diagLog("Connected to $connectedHost:$port")
@@ -642,6 +651,12 @@ class StreamClient(
                             onCodecSelected?.invoke(streamCodecIsHevc)
                         }
 
+                        MESSAGE_REPLACED -> {
+                            sessionEnd = SessionEnd.REPLACED
+                            diagLog("Another tablet has taken over")
+                            break
+                        }
+
                         else -> {
                             Log.e(
                                 TAG,
@@ -857,6 +872,7 @@ class StreamClient(
     /** Ends the connection, or an attempt that is still going on, without reporting it. */
     fun close(): Boolean {
         if (!closed.compareAndSet(false, true)) return false
+        if (isConnected) sessionLengthMs = SystemClock.elapsedRealtime() - connectedAt
         isConnected = false
         cleanup()
         return true
@@ -917,6 +933,7 @@ class StreamClient(
         private const val MESSAGE_DESKTOP_GEOMETRY = 13
         private const val MESSAGE_CLIENT_DECODER_LIMIT_TABLE = 14
         private const val MESSAGE_CLIENT_IDENTITY = 18 // 15–17 reserved
+        private const val MESSAGE_REPLACED = 19
         private const val FRAME_FLAG_KEYFRAME = 1
         private const val KEYFRAME_REQUEST_FLAG_FORCE = 1
 

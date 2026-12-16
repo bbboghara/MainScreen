@@ -17,7 +17,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
-import android.os.SystemClock
 import android.provider.Settings
 import android.view.MotionEvent
 import android.view.Surface
@@ -102,6 +101,7 @@ class MainActivity : AppCompatActivity() {
 
     /** The connection dropped, and the app is waiting for the next attempt or making it. */
     private var reconnecting = false
+    private var framesWithoutDecoder = 0
     private var usbHost = "127.0.0.1"
     private var usbPort = 54321
 
@@ -1267,7 +1267,8 @@ class MainActivity : AppCompatActivity() {
             if (dec != null) {
                 dec.decode(frameData, frameSize, timestamp, isKeyframe)
             } else {
-                mainDiag("FRAME DROPPED: videoDecoder is null!")
+                // Normal while the app is in the background, and up to 120 times a second.
+                if (framesWithoutDecoder++ % 600 == 0) mainDiag("FRAME DROPPED: videoDecoder is null!")
                 client.releaseBuffer(frameData)
             }
         }
@@ -1333,7 +1334,6 @@ class MainActivity : AppCompatActivity() {
         )
         if (connected) {
             reconnecting = false
-            reconnectPolicy.onConnected(SystemClock.elapsedRealtime())
             startPingTimer()
             stopChecklistUpdates()
             enableFullscreenMode()
@@ -1367,15 +1367,19 @@ class MainActivity : AppCompatActivity() {
             showIdle()
             return
         }
-        val wait = reconnectPolicy.onDropped(client.sessionEnd, SystemClock.elapsedRealtime())
+        val wait = reconnectPolicy.onDropped(client.sessionEnd, client.sessionLengthMs)
         mainDiag("Connection dropped (${client.sessionEnd}), next attempt in $wait ms")
         if (wait != null) {
             scheduleReconnect(wait)
         } else {
             disconnect()
             showError(
-                "The Mac keeps closing the connection.\n\n" +
-                    "It serves one tablet at a time, so another one may be connected to it.",
+                if (client.sessionEnd == SessionEnd.REPLACED) {
+                    "Another tablet is using this Mac now.\n\nTap Connect to use it here again."
+                } else {
+                    "The Mac keeps closing the connection.\n\n" +
+                        "It serves one tablet at a time, so another one may be connected to it."
+                },
             )
         }
     }
