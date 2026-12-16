@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Android: reconnects by itself.** When the connection drops or the Mac restarts, the tablet keeps trying until the Mac answers, over USB and Wi-Fi. A link that went dead without notice is noticed after 12 seconds. Disconnect and Cancel stop it. Based on #133 by nnfldn.
+- **Android: the settings panel shows how the tablet is connected:** USB, Wi-Fi or Wi-Fi through a VPN.
 - **Android: more than one saved Mac.** The Wireless tab lists every Mac the tablet is paired with, each with Connect, Rename and Delete. A Mac that sends no name asks for one.
 
 ### Changed
