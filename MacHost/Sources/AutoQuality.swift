@@ -5,9 +5,12 @@ struct StreamQuality: Codable, Equatable {
     var auto: Bool
     /// Most Mbps; with `auto`, the link decides instead.
     var bitrate: Int
-    /// Most frames per second, also with `auto`.
+    /// Frames per second; with `auto`, see frameRate.
     var refreshRate: Int
     var quality: String
+
+    /// The most this can ask for.
+    var frameRate: Int { auto ? AutoQuality.fullFrameRate : refreshRate }
 
     /// For a Mac that had one setting for everything: what was chosen goes on
     /// for the cable, and wireless follows the link.
@@ -149,10 +152,11 @@ final class LinkMeter {
 /// up step by step while they do not. Fed once a second.
 struct AutoQuality {
     static let minimum = 3.0
+    /// Smooth, and most tablets still decode it at their full resolution.
+    static let fullFrameRate = 60
 
     let start: Double
     let maximum: Double
-    let fullFrameRate: Int
 
     private(set) var mbps: Double
     private(set) var frameRate: Int
@@ -166,12 +170,11 @@ struct AutoQuality {
     /// The bitrate before it went down.
     private var beforeDrop: Double?
 
-    init(cable: Bool, fullFrameRate: Int) {
+    init(cable: Bool) {
         start = cable ? 200 : 20
         maximum = cable ? 1000 : 200
-        self.fullFrameRate = fullFrameRate
         mbps = start
-        frameRate = fullFrameRate
+        frameRate = Self.fullFrameRate
     }
 
     /// True when the encoder needs the new values.
@@ -217,7 +220,7 @@ struct AutoQuality {
                 beforeDrop = nil
             }
         }
-        if mbps < 6 { frameRate = min(fullFrameRate, 30) } else if mbps >= 8 { frameRate = fullFrameRate }
+        if mbps < 6 { frameRate = 30 } else if mbps >= 8 { frameRate = Self.fullFrameRate }
         return before != (mbps, frameRate)
     }
 }

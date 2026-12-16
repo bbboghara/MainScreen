@@ -30,7 +30,7 @@ struct ProfileSettings: Codable, Equatable {
     /// here needs both rebuilt; everything else applies live. Gaming Boost is
     /// in because it pins the capture rate to 120.
     var displayShape: DisplayShape {
-        DisplayShape(resolution: resolution, refreshRate: max(refreshRate, wirelessQuality.refreshRate), hiDPI: hiDPI, rotation: rotation, gamingBoost: gamingBoost)
+        DisplayShape(resolution: resolution, refreshRate: max(usbAuto == true ? AutoQuality.fullFrameRate : refreshRate, wirelessQuality.frameRate), hiDPI: hiDPI, rotation: rotation, gamingBoost: gamingBoost)
     }
 
     struct DisplayShape: Equatable {

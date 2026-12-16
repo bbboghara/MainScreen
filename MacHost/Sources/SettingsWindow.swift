@@ -1547,37 +1547,39 @@ struct QualityEditor: View {
                 }
             }
 
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text(quality.auto ? "Highest frame rate" : "Frame rate")
-                        .font(.system(size: 11))
-                        .foregroundColor(.secondary)
-                    Spacer()
-                    Text("\(quality.refreshRate) fps")
-                        .font(.system(size: 11, weight: .medium))
-                }
-                HStack(spacing: 6) {
-                    ForEach([30, 60, 90, 120], id: \.self) { rate in
-                        BitrateButton(label: "\(rate)", value: rate, currentValue: quality.refreshRate, disabled: locked) {
-                            quality.refreshRate = rate
+            if !quality.auto || locked {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Frame rate")
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+                        Spacer()
+                        Text("\(quality.refreshRate) fps")
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    HStack(spacing: 6) {
+                        ForEach([30, 60, 90, 120], id: \.self) { rate in
+                            BitrateButton(label: "\(rate)", value: rate, currentValue: quality.refreshRate, disabled: locked) {
+                                quality.refreshRate = rate
+                            }
                         }
                     }
-                }
-                // Custom rate (issue #41): budget tablets can be artifact-free
-                // below a preset but not at it.
-                HStack(spacing: 8) {
-                    caption("Custom")
-                    Slider(
-                        value: Binding(
-                            get: { Double(quality.refreshRate) },
-                            set: {
-                                let rate = Int($0.rounded())
-                                if rate != quality.refreshRate { quality.refreshRate = rate }
-                            }
-                        ),
-                        in: 15...120
-                    )
-                    .disabled(locked)
+                    // Custom rate (issue #41): budget tablets can be artifact-free
+                    // below a preset but not at it.
+                    HStack(spacing: 8) {
+                        caption("Custom")
+                        Slider(
+                            value: Binding(
+                                get: { Double(quality.refreshRate) },
+                                set: {
+                                    let rate = Int($0.rounded())
+                                    if rate != quality.refreshRate { quality.refreshRate = rate }
+                                }
+                            ),
+                            in: 15...120
+                        )
+                        .disabled(locked)
+                    }
                 }
             }
 
@@ -1620,7 +1622,7 @@ struct QualityEditor: View {
             }
 
             if quality.auto, !locked {
-                caption("Sharpness is automatic: as clear as the connection allows. Moving pictures may get softer, and turn sharp again when they stop.")
+                caption("Up to 60 fps, and as sharp as the connection allows. Moving pictures may get softer, and turn sharp again when they stop.")
             } else {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Sharpness")
@@ -1970,12 +1972,13 @@ class DisplaySettings: ObservableObject {
     }
 
     var effectiveRefreshRate: Int {
-        return gamingBoost ? 120 : refreshRate
+        if gamingBoost { return 120 }
+        return usbAuto ? AutoQuality.fullFrameRate : refreshRate
     }
 
     /// The display has one rate for both, so that changing from the cable to
     /// wireless does not rebuild it. The stream has its own, up to this.
-    var displayRefreshRate: Int { max(effectiveRefreshRate, wireless.refreshRate) }
+    var displayRefreshRate: Int { max(effectiveRefreshRate, wireless.frameRate) }
 
     /// Whether the tablet streams through the air, or would in the chosen mode.
     var streamsWirelessly: Bool {

@@ -59,9 +59,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// Counts the USB connections: only a check that began after the latest one
     /// can tell what carries it.
     private var usbSession = 0
-    private struct AutoKind: Equatable { let wireless: Bool, frameRate: Int }
     private var autoQuality: AutoQuality?
-    private var autoKind: AutoKind?
+    private var autoIsWireless = false
     private var usbClientName = ""
     private var lastUSBStatus: String?
     /// Reentrancy latch for startServer() — a second Start (double-clicked menu
@@ -378,7 +377,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // while dragging — restart once the value settles. The effective-rate
         // guard skips no-op restarts (drag ends back on the applied value, or
         // Gaming Boost is pinning the rate to 120).
-        Publishers.CombineLatest(settings.$refreshRate, settings.$wireless.map(\.refreshRate).removeDuplicates())
+        Publishers.CombineLatest3(
+            settings.$refreshRate, settings.$usbAuto, settings.$wireless.map(\.frameRate).removeDuplicates()
+        )
             .dropFirst()
             .debounce(for: .seconds(1.2), scheduler: RunLoop.main)
             .sink { [weak self] _ in
@@ -846,7 +847,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         try manager.createDisplay(
             width: size.width,
             height: size.height,
-            refreshRate: max(settings.refreshRate, settings.wireless.refreshRate),
+            refreshRate: max(settings.usbAuto ? AutoQuality.fullFrameRate : settings.refreshRate, settings.wireless.frameRate),
             hiDPI: settings.hiDPI,
             name: "Main Screen"
         )
@@ -917,10 +918,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private func streamValues() -> (mbps: Int, quality: String, gamingBoost: Bool, frameRate: Int) {
         let (quality, gamingBoost) = settings.activeQuality
         if quality.auto {
-            let kind = AutoKind(wireless: settings.streamsWirelessly, frameRate: quality.refreshRate)
-            if autoQuality == nil || autoKind != kind {
-                autoKind = kind
-                autoQuality = AutoQuality(cable: !kind.wireless, fullFrameRate: kind.frameRate)
+            let wireless = settings.streamsWirelessly
+            if autoQuality == nil || autoIsWireless != wireless {
+                autoIsWireless = wireless
+                autoQuality = AutoQuality(cable: !wireless)
             }
         } else {
             autoQuality = nil
