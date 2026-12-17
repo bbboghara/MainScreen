@@ -17,7 +17,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.sidescreen.app"
+        applicationId = "dev.threeb.mainscreen"
         minSdk = 26
         targetSdk = 36
         versionCode = computedVersionCode

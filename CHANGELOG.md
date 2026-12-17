@@ -43,6 +43,7 @@ Main Screen starts from Side Screen 1.3.0. Everything below is new compared with
 
 ### Changed
 - **License: GPL-3.0.** Main Screen is released under the GNU General Public License v3.0. The code it takes from Side Screen 1.3.0 stays under the MIT License as well.
+- **Its own tablet app ID: `dev.threeb.mainscreen`.** The tablet app installs next to Side Screen instead of clashing with it. A copy installed under the old ID has to be paired again.
 
 ---
 
