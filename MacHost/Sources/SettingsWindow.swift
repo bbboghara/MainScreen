@@ -1163,26 +1163,23 @@ struct SettingsView: View {
         }
     }
 
-    /// Restart the app by launching a new instance and terminating current one
+    /// The new one goes on streaming: the tablet may be the Mac's only screen.
     private func restartApp() {
-        // Get the app bundle path
-        guard let appPath = Bundle.main.bundlePath as String? else {
-            print("❌ Could not get app path")
-            return
-        }
-
-        // Use Process to launch a new instance after a short delay
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/bin/sh")
-        task.arguments = ["-c", "sleep 0.5 && open \"\(appPath)\""]
-
+        // `open` while the old one is still closing would only bring that one forward.
+        task.arguments = [
+            "-c", "for _ in $(seq 100); do kill -0 \"$1\" 2>/dev/null || break; sleep 0.1; done; sleep 0.5; open \"$2\"",
+            "sh", String(ProcessInfo.processInfo.processIdentifier), Bundle.main.bundlePath
+        ]
         do {
             try task.run()
-            // Terminate current app
-            NSApp.terminate(nil)
         } catch {
-            print("❌ Failed to restart: \(error)")
+            debugLog("Restart failed: \(error)")
+            return
         }
+        settings.resumeAfterRestart = settings.isRunning
+        NSApp.terminate(nil)
     }
 }
 
@@ -1892,6 +1889,12 @@ class DisplaySettings: ObservableObject {
         if defaults.data(forKey: keyPrefix + "wirelessQuality") == nil, let data = try? JSONEncoder().encode(wireless) {
             defaults.set(data, forKey: keyPrefix + "wirelessQuality")
         }
+    }
+
+    /// Set by the Restart button, for the next launch only.
+    var resumeAfterRestart: Bool {
+        get { defaults.bool(forKey: keyPrefix + "resumeAfterRestart") }
+        set { save("resumeAfterRestart", newValue) }
     }
 
     private func save(_ key: String, _ value: Any) {
