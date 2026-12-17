@@ -3,6 +3,21 @@ import AppKit
 import CoreGraphics
 import CGVirtualDisplayBridge
 
+/// Which screen has the menu bar and the Dock when a tablet's screen is among them.
+enum MainScreenRule {
+    /// The one that has to become main instead of `current`, or nil if all is well.
+    /// A monitor comes first. Between tablets' screens, the one that was there
+    /// first stays main: a later one must not take all windows with it.
+    static func mainToRestore(
+        current: CGDirectDisplayID, own: CGDirectDisplayID, monitors: [CGDirectDisplayID],
+        earlierTablets: [CGDirectDisplayID], wasMain: Bool
+    ) -> CGDirectDisplayID? {
+        if let monitor = monitors.first { return current == own ? monitor : nil }
+        if current == own { return earlierTablets.first }
+        return wasMain && !earlierTablets.contains(current) ? own : nil
+    }
+}
+
 /// Manages virtual display creation and lifecycle using CGVirtualDisplay API
 class VirtualDisplayManager {
     /// Marks our display, so MonitorDetector can tell it from a real one.
@@ -13,6 +28,15 @@ class VirtualDisplayManager {
     private var displayDescriptor: CGVirtualDisplayDescriptor?
     private var displaySettings: CGVirtualDisplaySettings?
     private var screenParamsObserver: NSObjectProtocol?
+
+    /// Screens of other tablets, from another app like this one.
+    private var tabletsAtStart: [CGDirectDisplayID] = []
+    private var knownTablets: Set<CGDirectDisplayID> = []
+    private var wasMain = false
+    /// macOS arranges a new screen for a moment. After that the user may choose
+    /// another main one in the Displays settings, and that stays.
+    private var settlesUntil = DispatchTime.now()
+    private static let settlingTime = 10.0
 
     var displayID: CGDirectDisplayID? {
         return virtualDisplay?.displayID
@@ -93,6 +117,11 @@ class VirtualDisplayManager {
 
         self.displaySettings = settings
 
+        tabletsAtStart = otherTablets()
+        knownTablets = Set(tabletsAtStart)
+        wasMain = false
+        settlesUntil = .now() + Self.settlingTime
+
         // Create virtual display
         guard let display = CGVirtualDisplay(descriptor: descriptor) else {
             throw VirtualDisplayError.creationFailed("Failed to create CGVirtualDisplay")
@@ -118,7 +147,7 @@ class VirtualDisplayManager {
     /// arrangement at any point after creation (issue #39), not only during
     /// the one-shot restore — e.g. when a physical display is hot-plugged.
     /// Our own re-arrangement re-fires the notification, but the main-display
-    /// guard in ensurePhysicalDisplayStaysMain makes that pass a no-op.
+    /// guard in ensureRightMainScreen makes that pass a no-op.
     private func registerScreenParamsObserver() {
         guard screenParamsObserver == nil else { return }
         screenParamsObserver = NotificationCenter.default.addObserver(
@@ -126,7 +155,7 @@ class VirtualDisplayManager {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.ensurePhysicalDisplayStaysMain()
+            self?.screensChanged()
         }
     }
 
@@ -282,8 +311,8 @@ class VirtualDisplayManager {
     func restoreDisplayPosition() {
         // Run the main-display safety net on every path, including early
         // returns: WindowServer can re-adopt the virtual display as main from
-        // its own remembered arrangement even when we restore nothing (#39).
-        defer { ensurePhysicalDisplayStaysMain() }
+        // its own remembered arrangement even when we restore nothing.
+        defer { screensChanged() }
 
         let defaults = UserDefaults.standard
         guard defaults.bool(forKey: "SideScreen_hasPosition") else {
@@ -302,6 +331,10 @@ class VirtualDisplayManager {
             print("🛟 Skipping saved main-slot position — a physical display is attached")
             return
         }
+        if x == 0 && y == 0 && isSettling && !earlierTablets().isEmpty {
+            debugLog("Another tablet's screen is the main one — this one goes beside it")
+            return
+        }
 
         do {
             try setDisplayPosition(x: Int32(x), y: Int32(y))
@@ -311,46 +344,68 @@ class VirtualDisplayManager {
         }
     }
 
-    /// Online displays other than this virtual display. Filters by the vendor
-    /// ID our descriptor registers (0xEEEE) so a stale SideScreen display from
-    /// a previous instance is not mistaken for a physical screen.
-    private func onlinePhysicalDisplays() -> [CGDirectDisplayID] {
+    /// All screens but this one.
+    private func otherDisplays() -> [CGDirectDisplayID] {
         var online = [CGDirectDisplayID](repeating: 0, count: 16)
         var count: UInt32 = 0
         guard CGGetOnlineDisplayList(16, &online, &count) == .success else { return [] }
-        return online.prefix(Int(count)).filter { id in
-            id != displayID && CGDisplayVendorNumber(id) != 0xEEEE
-        }
+        return online.prefix(Int(count)).filter { $0 != displayID }
     }
 
-    /// Safety net for #39: whenever at least one physical display is online,
-    /// the main slot (0,0) must belong to a physical display, never to the
-    /// virtual one. Otherwise the menu bar, dock, and keyboard focus land on a
-    /// screen nobody can see, which presents as a completely unresponsive Mac.
-    /// No-ops in true headless operation (no physical display online).
-    func ensurePhysicalDisplayStaysMain() {
+    /// By the vendor ID of our descriptor, so that a screen left over from a
+    /// previous instance is not mistaken for a physical one.
+    private func onlinePhysicalDisplays() -> [CGDirectDisplayID] {
+        otherDisplays().filter { CGDisplayVendorNumber($0) != Self.vendorID }
+    }
+
+    private func otherTablets() -> [CGDirectDisplayID] {
+        otherDisplays().filter { CGDisplayVendorNumber($0) == Self.vendorID }
+    }
+
+    private func earlierTablets() -> [CGDirectDisplayID] {
+        let online = otherTablets()
+        return tabletsAtStart.filter(online.contains)
+    }
+
+    private var isSettling: Bool { DispatchTime.now() < settlesUntil }
+
+    private func screensChanged() {
+        let tablets = Set(otherTablets())
+        if !tablets.isSubset(of: knownTablets) { settlesUntil = .now() + Self.settlingTime }
+        knownTablets = tablets
+        ensureRightMainScreen()
+        if tablets.isEmpty || !isSettling { wasMain = CGMainDisplayID() == displayID }
+    }
+
+    /// Safety net: the menu bar, Dock and keyboard focus must not move to a screen
+    /// that nobody looks at, which presents as a completely unresponsive Mac.
+    /// Does nothing while this is the only screen.
+    func ensureRightMainScreen() {
         guard let displayID = displayID else { return }
-        guard CGMainDisplayID() == displayID,
-              let physicalMain = onlinePhysicalDisplays().first else { return }
+        let current = CGMainDisplayID()
+        let monitors = onlinePhysicalDisplays()
+        // Between tablets only while a new screen finds its place.
+        guard !monitors.isEmpty || isSettling,
+              let main = MainScreenRule.mainToRestore(
+                current: current, own: displayID, monitors: monitors,
+                earlierTablets: earlierTablets(), wasMain: wasMain) else { return }
 
         var config: CGDisplayConfigRef?
         guard CGBeginDisplayConfiguration(&config) == CGError.success, let config = config else { return }
 
-        // Give the physical display the main slot and park the virtual display
-        // to its right.
-        let physicalWidth = Int32(CGDisplayBounds(physicalMain).width)
-        var result = CGConfigureDisplayOrigin(config, physicalMain, 0, 0)
+        // The right one gets the main slot, and the one that had it goes beside it.
+        var result = CGConfigureDisplayOrigin(config, main, 0, 0)
         if result == CGError.success {
-            result = CGConfigureDisplayOrigin(config, displayID, physicalWidth, 0)
+            result = CGConfigureDisplayOrigin(config, current, Int32(CGDisplayBounds(main).width), 0)
         }
         guard result == CGError.success else {
             CGCancelDisplayConfiguration(config)
-            print("⚠️  Failed to rearrange displays: \(result)")
+            debugLog("The screens could not be rearranged: \(result.rawValue)")
             return
         }
 
         if CGCompleteDisplayConfiguration(config, .forSession) == CGError.success {
-            print("🛟 Physical display restored as main — virtual display parked beside it")
+            debugLog("Main screen: \(main == displayID ? "taken back from a newer one" : "left to the one that was there")")
         }
     }
 
