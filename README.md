@@ -30,7 +30,7 @@
 
 Main Screen makes an Android tablet the primary or secondary display of a Mac, over a USB-C cable or over the network. It can be the only screen of a Mac without a monitor, such as a Mac mini, or an extra one beside your monitor. Together with [Tailscale](https://tailscale.com) it also works as a remote desktop, so you can use the Mac from somewhere else. The tablet can play the Mac's sound too.
 
-What it adds to Side Screen:
+Highlights:
 
 - **Works without a monitor.** Paired tablets can connect over Wi-Fi when the Mac has no other screen, and the tablet reconnects by itself.
 - **Typing from the tablet.** The tablet's keyboard types on the Mac, with a row for ⌘, ⌥, ⌃, arrows and function keys.
@@ -40,6 +40,7 @@ What it adds to Side Screen:
 - **Switches to USB by itself** when you plug in the cable, and back to wireless when you unplug it.
 - **Several saved Macs** on one tablet, each with its own Connect button.
 - **A log that survives restarts** and says why USB is not connecting.
+- **Typing with a physical keyboard** on the tablet, without lost keys.
 
 <p align="right"><a href="#readme-top">↑ Back to top</a></p>
 
@@ -119,7 +120,7 @@ Run a Mac with no display of its own — a Mac Studio or Mini on the go, or a la
 
 ## Installation
 
-There are no ready-made downloads of Main Screen yet, so build both apps from source as below. The downloads of the original Side Screen are a different app and do not have the additions above.
+There are no ready-made downloads of Main Screen yet, so build both apps from source as below.
 
 > **⚠️ ADB Required**
 > The Mac app needs `adb` to communicate with your Android device. If the app doesn't show "Running" after launch, you likely need to install ADB:

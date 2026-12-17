@@ -1,7 +1,7 @@
 import Foundation
 import AppKit
 
-print("🚀 Side Screen starting...")
+print("🚀 Main Screen starting...")
 
 // No args needed
 
