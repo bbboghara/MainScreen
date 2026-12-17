@@ -129,8 +129,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // Declarative auto-start (no Mac interaction): start the server in the
         // chosen Startup mode if enabled. No blocking permission modal here —
         // it cannot be acted on when the Mac is headless.
-        if settings.autoStartStreamingOnLaunch {
-            settings.connectionMode = settings.startupMode
+        let resume = settings.resumeAfterRestart
+        settings.resumeAfterRestart = false
+        if settings.autoStartStreamingOnLaunch || resume {
+            // After the Restart button everything goes on as it was.
+            if !resume { settings.connectionMode = settings.startupMode }
             Task {
                 await self.checkPermissions()
                 if self.settings.hasScreenRecordingPermission {
