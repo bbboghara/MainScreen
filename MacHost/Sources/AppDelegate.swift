@@ -900,6 +900,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 self.settings.captureMethod = method
             }
         }
+        capture.onStoppedByUser = { [weak self] in self?.stopServer() }
         lastAppliedRefreshRate = settings.displayRefreshRate
         try await capture.setupForVirtualDisplay(
             displayID, refreshRate: settings.displayRefreshRate, frameRate: streamValues().frameRate)

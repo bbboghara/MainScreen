@@ -53,6 +53,8 @@ class ScreenCapture {
     // Main-thread-only state
     private var frameMonitorTimer: DispatchSourceTimer?
     private var restartAttempted = false
+    private var retries = 0
+    private var retryPending = false
     private var wakeObservers: [NSObjectProtocol] = []
     /// True between startStreaming and stopStreaming. Guards wake-triggered
     /// restarts from re-enabling capture after a stop.
@@ -83,6 +85,9 @@ class ScreenCapture {
     private var encodeQueue: DispatchQueue?
     private var pendingEncodes: Int32 = 0
     private var lastPixelBuffer: CVPixelBuffer?
+
+    /// Someone chose "Stop Sharing" in the menu bar, and the Mac has a monitor to go on with.
+    var onStoppedByUser: (() -> Void)?
 
     /// Callback when capture method changes (e.g. SCStream → CGDisplayStream fallback)
     var onCaptureMethodChanged: ((String) -> Void)?
@@ -340,12 +345,11 @@ class ScreenCapture {
         streamOutput = output
 
         let delegate = StreamDelegate()
-        delegate.onStreamError = { [weak self] _ in
-            guard let self = self else { return }
-            debugLog("StreamDelegate error callback — attempting fallback")
-            let alreadyActive = self.stateLock.withLock { $0.fallbackActive }
-            if !alreadyActive {
-                self.attemptFallbackCapture()
+        delegate.onStreamError = { [weak self, weak delegate] error in
+            DispatchQueue.main.async {
+                // Late news from a stream that has been replaced changes nothing.
+                guard let self, self.isStreaming, delegate === self.streamDelegate else { return }
+                self.streamEnded(with: error)
             }
         }
         streamDelegate = delegate
@@ -401,6 +405,7 @@ class ScreenCapture {
 
             if isFirst {
                 debugLog("First frame received from SCStream (\(label))")
+                DispatchQueue.main.async { self.retries = 0 }
                 self.onCaptureMethodChanged?("SCStream")
             }
 
@@ -556,6 +561,47 @@ class ScreenCapture {
         frameMonitorTimer = nil
     }
 
+    // MARK: - Recovery
+
+    /// Without a monitor the tablet is the only screen. Nobody could start the
+    /// picture again by hand, so it comes back even after "Stop Sharing".
+    private func streamEnded(with error: Error) {
+        if Self.isStoppedByUser(error), MonitorDetector.hasMonitor() {
+            debugLog("Screen recording stopped by the user")
+            onStoppedByUser?()
+            return
+        }
+        retryLater()
+    }
+
+    static func isStoppedByUser(_ error: Error) -> Bool {
+        let error = error as NSError
+        return error.domain == SCStreamErrorDomain && error.code == SCStreamError.Code.userStopped.rawValue
+    }
+
+    static func retryDelay(after retries: Int) -> Double {
+        [1, 1, 2, 5][min(max(retries, 0), 3)]
+    }
+
+    /// Goes on until a picture comes or the streaming is stopped.
+    private func retryLater() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isStreaming, !self.retryPending else { return }
+            self.retryPending = true
+            let delay = Self.retryDelay(after: self.retries)
+            self.retries += 1
+            let generation = self.streamGeneration
+            debugLog("Capture ended — retry \(self.retries) in \(Int(delay)) s")
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self else { return }
+                self.retryPending = false
+                // Something else has restarted it in the meantime.
+                guard self.isStreaming, generation == self.streamGeneration else { return }
+                self.restartStream()
+            }
+        }
+    }
+
     // MARK: - Stream restart
 
     private func restartStream() {
@@ -612,7 +658,7 @@ class ScreenCapture {
                 debugLog("SCStream restarted — starting frame flow monitor")
                 startFrameMonitor()
             } catch {
-                debugLog("SCStream restart failed: \(error) — falling back to CGDisplayStream")
+                debugLog("SCStream restart failed: \(error)")
                 if isStreaming, gen == streamGeneration {
                     attemptFallbackCapture()
                 } else {
@@ -662,6 +708,11 @@ class ScreenCapture {
     // MARK: - CGDisplayStream fallback
 
     private func attemptFallbackCapture() {
+        // Newer systems no longer have it, and block for 30 s before they say so.
+        if #available(macOS 15.0, *) {
+            retryLater()
+            return
+        }
         guard let displayID = virtualDisplayID else {
             debugLog("Fallback skipped — no displayID")
             return
@@ -737,6 +788,7 @@ class ScreenCapture {
         ) else {
             debugLog("Failed to create CGDisplayStream — fallback unavailable")
             stateLock.withLock { $0.fallbackActive = false }
+            retryLater()
             return
         }
 
@@ -748,6 +800,7 @@ class ScreenCapture {
         } else {
             debugLog("CGDisplayStream.start() failed: \(startResult)")
             stateLock.withLock { $0.fallbackActive = false }
+            retryLater()
         }
     }
 
@@ -875,6 +928,7 @@ class ScreenCapture {
             state.frameHeld = false
         }
         restartAttempted = false
+        retries = 0
         unregisterWakeObservers()
     }
 }
