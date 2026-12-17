@@ -32,6 +32,9 @@ class TypingView
 
             fun onWaitingText(text: String)
 
+            /** A key of a physical keyboard, before the on-screen keyboard sees it. */
+            fun onKeyFirst(event: KeyEvent): Boolean
+
             fun onKeyPress(event: KeyEvent): Boolean
 
             fun onKeyTap(
@@ -67,6 +70,9 @@ class TypingView
             finishing = false
             return true
         }
+
+        override fun dispatchKeyEventPreIme(event: KeyEvent): Boolean =
+            listener?.onKeyFirst(event) == true || super.dispatchKeyEventPreIme(event)
 
         override fun onCheckIsTextEditor() = true
 
