@@ -69,6 +69,7 @@ class TypingController(
 
     init {
         binding.typingView.listener = this
+        binding.keyCatcher.onKey = ::onKeyFirst
         buildKeyRow()
         binding.keyBar.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
             if (isOpen && bottom - top != oldBottom - oldTop) handler.post(recenter)
@@ -94,7 +95,13 @@ class TypingController(
             explain(new)
         }
         openWhenAllowed = false
+        catchKeys()
         onChanged()
+    }
+
+    /** The on-screen keyboard needs the focus for itself while it is open. */
+    private fun catchKeys() {
+        if (!isOpen) binding.keyCatcher.catchKeys(isSupported)
     }
 
     fun onDisconnected() {
@@ -103,6 +110,7 @@ class TypingController(
         refusalShown = false
         heldKeys.clear()
         close()
+        catchKeys()
         onChanged()
     }
 
@@ -162,6 +170,7 @@ class TypingController(
         binding.typingView.clearFocus()
         binding.typingView.isFocusable = false
         binding.keyBar.visibility = View.GONE
+        catchKeys()
         keyboardHeight = 0
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) window.setSoftInputMode(previousSoftInputMode)
         pan()
@@ -267,6 +276,17 @@ class TypingController(
 
     // ==================== Physical keyboard ====================
 
+    /**
+     * Before Android and the on-screen keyboard can use the key for themselves.
+     * While that keyboard is open it gets what it needs to write words.
+     */
+    override fun onKeyFirst(event: KeyEvent): Boolean {
+        if (status != TypingStatus.ALLOWED) return false
+        val shortcut = event.metaState and (KeyEvent.META_CTRL_ON or KeyEvent.META_META_ON) != 0
+        if (isOpen && !shortcut && event.keyCode != KeyEvent.KEYCODE_TAB) return false
+        return onPhysicalKey(event)
+    }
+
     /** A key the on-screen keyboard knows nothing of, so its word ends here. */
     fun onPhysicalKey(event: KeyEvent): Boolean {
         val types = event.action == KeyEvent.ACTION_DOWN && !KeyEvent.isModifierKey(event.keyCode)
@@ -365,8 +385,12 @@ class TypingController(
         }
     }
 
-    /** The tablet does not hear a key go up while another window is in front. */
-    fun onWindowFocusLost() {
+    fun onWindowFocusChanged(hasFocus: Boolean) {
+        if (hasFocus) {
+            catchKeys()
+            return
+        }
+        // The tablet does not hear a key go up while another window is in front.
         heldKeys.forEach { client()?.sendKey(it, 0, MacKey.ACTION_UP) }
         heldKeys.clear()
     }

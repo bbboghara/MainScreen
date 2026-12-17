@@ -845,7 +845,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus) typing.onWindowFocusLost()
+        typing.onWindowFocusChanged(hasFocus)
     }
 
     private fun setupSettingsButton() {
