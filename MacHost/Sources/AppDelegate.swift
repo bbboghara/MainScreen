@@ -467,6 +467,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         settingsWindow = SettingsWindowController(settings: settings)
 
         settings.onResetToken = { [weak self] in self?.resetWirelessToken() }
+        settings.onSoundOutputChosen = { [weak self] in self?.sound.set(onTablet: $0) }
 
         settings.onToggleServer = { [weak self] in
             guard let self else { return }
