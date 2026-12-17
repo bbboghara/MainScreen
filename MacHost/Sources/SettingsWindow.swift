@@ -554,27 +554,6 @@ struct SettingsView: View {
     private var displayPane: some View {
         FrostedGroupBox(title: "Display Configuration", icon: "display") {
             VStack(alignment: .leading, spacing: 16) {
-                // Number of displays: more than one is part of Side Screen
-                // Pro. Shown, not selectable.
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("Number of displays")
-                            .font(.system(size: 11))
-                            .foregroundColor(.secondary)
-                        ProBadge()
-                        Spacer()
-                        // The system segmented control, stretched; 2 and 3
-                        // are there to be seen, not chosen.
-                        WideSegmentedControl(labels: ["1", "2", "3"], selectedIndex: .constant(0), enabledCount: 1)
-                            .frame(width: 200, height: 24)
-                            .help("Two or three tablets at once are part of SideScreen Pro")
-                    }
-                    Text("One tablet, one display. Two or three tablets at once, each as its own display, are part of SideScreen Pro.")
-                        .font(.system(size: 10))
-                        .foregroundColor(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
                 // The display and the connection it takes.
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
@@ -592,17 +571,6 @@ struct SettingsView: View {
                         Spacer()
                         ConnectionModePicker(selection: settings.connectionMode) { settings.connectionMode = $0 }
                             .help("How the tablet connects: by cable, or over Wi‑Fi")
-                        // Keeping a display for one particular tablet is part
-                        // of SideScreen Pro. Shown, not selectable.
-                        Picker("", selection: .constant("")) {
-                            Text("Automatic").tag("")
-                        }
-                        .pickerStyle(.menu)
-                        .labelsHidden()
-                        .controlSize(.small)
-                        .frame(width: 124)
-                        .disabled(true)
-                        .help("Any tablet may connect. Keeping a display for one particular tablet is part of SideScreen Pro.")
                     }
                     .frame(minHeight: 22)
                     .padding(.vertical, 4)
@@ -1184,24 +1152,6 @@ struct SettingsView: View {
 }
 
 // MARK: - Supporting Views
-
-/// The small "PRO" mark on a feature that belongs to SideScreen Pro.
-struct ProBadge: View {
-    var body: some View {
-        Text("PRO")
-            .font(.system(size: 9, weight: .heavy, design: .rounded))
-            .foregroundColor(.white)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 2)
-            .background {
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(LinearGradient(colors: [Color(red: 0.48, green: 0.38, blue: 1.0), .accentColor],
-                                         startPoint: .topLeading, endPoint: .bottomTrailing))
-            }
-            .fixedSize()
-            .help("Part of SideScreen Pro")
-    }
-}
 
 /// The small "FREE" mark next to the app name.
 struct FreeBadge: View {

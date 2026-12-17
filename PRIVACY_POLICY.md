@@ -1,10 +1,10 @@
 # Main Screen — Privacy Policy
 
-_Last updated: 2026-12-17_
+_Last updated: 2026-12-18_
 
 Main Screen turns an Android tablet or phone into the primary or secondary display of a Mac. It has two parts, a Mac app and an Android app. This policy describes what both do with your data.
 
-Main Screen is an independent app based on Side Screen. This policy does not cover Side Screen or SideScreen Pro, which have their own.
+Main Screen is an independent app, based on Side Screen by Tran Vuong Quoc Dat. This policy covers Main Screen only.
 
 ## Summary
 
