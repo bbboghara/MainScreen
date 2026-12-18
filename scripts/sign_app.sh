@@ -5,6 +5,7 @@
 #
 #   scripts/sign_app.sh "Main Screen.app" "Developer ID Application: ..."   # hardened runtime + timestamp
 #   scripts/sign_app.sh "Main Screen.app" -                                  # ad-hoc (forks, local builds)
+#   scripts/sign_app.sh "Main Screen.app" <certificate hash>                 # own certificate, hardened runtime
 set -euo pipefail
 
 APP="${1:?usage: sign_app.sh <app> <identity|->}"
@@ -13,7 +14,7 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 ENTITLEMENTS="$ROOT_DIR/MacHost/SideScreen.entitlements"
 
 FLAGS=(--force --options runtime)
-if [ "$IDENTITY" != "-" ]; then
+if [[ "$IDENTITY" == "Developer ID"* ]]; then
   FLAGS+=(--timestamp)
 fi
 

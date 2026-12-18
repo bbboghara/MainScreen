@@ -12,7 +12,9 @@ permissions:
 
 jobs:
   build-mac:
-    runs-on: macos-15
+    # Intel runner, as in test-mac.yml: the Apple silicon queue left release runs waiting.
+    # The app is still built for both kinds of Mac.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
 
@@ -29,16 +31,27 @@ jobs:
           lipo -archs "$BIN_DIR/SideScreen"
           echo "bin_dir=$BIN_DIR" >> $GITHUB_OUTPUT
 
-      # Developer ID signing. The .p12 lives in MACOS_CERT_P12_BASE64; without it
-      # (forks) the app is ad-hoc signed and users need `xattr -cr` as before.
-      - name: Import Developer ID certificate
+      # Signing. With a Developer ID .p12 (MACOS_CERT_P12_BASE64) the app is signed and
+      # notarized. Without one, the project's own certificate (MACOS_SELF_CERT_P12_BASE64,
+      # made by scripts/setup-release-keys.sh) signs it: macOS still asks users to allow
+      # the first start, but keeps their permissions across updates. With neither, the
+      # app is signed ad-hoc.
+      - name: Import signing certificate
         id: cert
         env:
           P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
           P12_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          SELF_P12_BASE64: ${{ secrets.MACOS_SELF_CERT_P12_BASE64 }}
+          SELF_P12_PASSWORD: ${{ secrets.MACOS_SELF_CERT_PASSWORD }}
         run: |
-          if [ -z "$P12_BASE64" ]; then
-            echo "No MACOS_CERT_P12_BASE64 secret — ad-hoc signing"
+          if [ -n "$P12_BASE64" ]; then
+            KIND=developer-id
+          elif [ -n "$SELF_P12_BASE64" ]; then
+            KIND=self
+            P12_BASE64=$SELF_P12_BASE64
+            P12_PASSWORD=$SELF_P12_PASSWORD
+          else
+            echo "No signing certificate secret — ad-hoc signing"
             exit 0
           fi
           KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
@@ -52,9 +65,16 @@ jobs:
           rm "$RUNNER_TEMP/cert.p12"
           security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
           security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
-          IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN" \
-            | grep "Developer ID Application" | head -1 | sed -E 's/.*"(.*)"/\1/')
-          [ -n "$IDENTITY" ] || { echo "::error::No Developer ID Application identity in the .p12"; exit 1; }
+          if [ "$KIND" = developer-id ]; then
+            IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN" \
+              | grep "Developer ID Application" | head -1 | sed -E 's/.*"(.*)"/\1/')
+            [ -n "$IDENTITY" ] || { echo "::error::No Developer ID Application identity in the .p12"; exit 1; }
+            echo "notarize=true" >> $GITHUB_OUTPUT
+          else
+            # A self-made certificate is not trusted by the system, so it is picked by its hash.
+            IDENTITY=$(security find-identity -p codesigning "$KEYCHAIN" | awk '/"Main Screen Signing"/{print $2; exit}')
+            [ -n "$IDENTITY" ] || { echo "::error::No \"Main Screen Signing\" certificate in the .p12"; exit 1; }
+          fi
           echo "Signing as: $IDENTITY"
           echo "identity=$IDENTITY" >> $GITHUB_OUTPUT
 
@@ -66,7 +86,7 @@ jobs:
           scripts/make_app.sh "$BIN_DIR" "Main Screen.app" "${IDENTITY:--}"
 
       - name: Notarize app
-        if: steps.cert.outputs.identity != ''
+        if: steps.cert.outputs.notarize == 'true'
         env:
           API_KEY_BASE64: ${{ secrets.APPSTORE_API_KEY_P8_BASE64 }}
           APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
@@ -81,28 +101,35 @@ jobs:
           mkdir -p dmg-content
           cp -R "Main Screen.app" dmg-content/
           ln -s /Applications dmg-content/Applications
-          hdiutil create -volname "Main Screen" -srcfolder dmg-content -ov -format UDZO "MainScreen-${VERSION}-mac-universal.dmg"
+          hdiutil create -volname "Main Screen" -srcfolder dmg-content -ov -format UDZO "MainScreen-mac.dmg"
           rm -rf dmg-content
 
       - name: Sign and notarize DMG
-        if: steps.cert.outputs.identity != ''
+        if: steps.cert.outputs.notarize == 'true'
         env:
           IDENTITY: ${{ steps.cert.outputs.identity }}
           APPSTORE_API_KEY_P8: ${{ runner.temp }}/AuthKey.p8
           APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
           APPSTORE_API_ISSUER_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}
         run: |
-          DMG=$(ls MainScreen-*-mac-universal.dmg)
+          DMG=MainScreen-mac.dmg
           codesign --sign "$IDENTITY" --timestamp "$DMG"
           scripts/notarize.sh "$DMG"
           spctl -a -t open --context context:primary-signature -vv "$DMG"
           rm -f "$APPSTORE_API_KEY_P8"
 
-      - name: Upload DMG
+      # The zip is what the one-line installer (website/install.sh) downloads.
+      # Made after notarizing, so it carries the notarization ticket too.
+      - name: Create zip
+        run: ditto -c -k --keepParent "Main Screen.app" MainScreen-mac.zip
+
+      - name: Upload DMG and zip
         uses: actions/upload-artifact@v4
         with:
           name: macos-dmg
-          path: '*.dmg'
+          path: |
+            MainScreen-mac.dmg
+            MainScreen-mac.zip
 
   build-android:
     runs-on: ubuntu-latest
@@ -151,7 +178,9 @@ jobs:
       - name: Rename artifacts
         run: |
           VERSION=${{ steps.version.outputs.version }}
-          cp AndroidClient/app/build/outputs/apk/release/app-release.apk "MainScreen-${VERSION}-android.apk"
+          # Fixed names, so https://github.com/<repo>/releases/latest/download/<name> always
+          # gives the newest version.
+          cp AndroidClient/app/build/outputs/apk/release/app-release.apk MainScreen-android.apk
           cp AndroidClient/app/build/outputs/bundle/release/app-release.aab "MainScreen-${VERSION}-android.aab"
 
       # The .aab is kept as a workflow artifact only (for uploading to Play Console);
@@ -211,11 +240,13 @@ jobs:
             ### Downloads
             | Platform | Get it |
             |----------|--------|
-            | macOS (Universal) | `MainScreen-${{ steps.version.outputs.version }}-mac-universal.dmg` below |
-            | Android | `MainScreen-${{ steps.version.outputs.version }}-android.apk` below |
+            | Mac, one line in Terminal | `curl -fsSL https://mainscreen.threeb.dev/install.sh \| bash` |
+            | Mac, by hand | `MainScreen-mac.dmg` below |
+            | Android tablet | `MainScreen-android.apk` below |
           # The AAB stays a workflow artifact.
           files: |
-            artifacts/macos-dmg/*.dmg
-            artifacts/android-apk/*.apk
+            artifacts/macos-dmg/MainScreen-mac.dmg
+            artifacts/macos-dmg/MainScreen-mac.zip
+            artifacts/android-apk/MainScreen-android.apk
           draft: false
           prerelease: false
