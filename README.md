@@ -6,7 +6,7 @@
 
 <h1>Main Screen</h1>
 
-<p><em>Use your Android tablet as the primary or secondary display of a Mac, over USB-C or Wi-Fi</em></p>
+<p><em>Use your Android tablet as the primary or secondary display of a Mac, over USB or Wi-Fi</em></p>
 
 <p>An independent app based on <a href="https://github.com/tranvuongquocdat/SideScreen">Side Screen</a> by Tran Vuong Quoc Dat, changed since December 2026 and released under GPL-3.0. The original developer does not make or support Main Screen.</p>
 
@@ -28,7 +28,7 @@
 
 ## About
 
-Main Screen makes an Android tablet the primary or secondary display of a Mac, over a USB-C cable or over the network. It can be the only screen of a Mac without a monitor, such as a Mac mini, or an extra one beside your monitor. Together with [Tailscale](https://tailscale.com) it also works as a remote desktop, so you can use the Mac from somewhere else. The tablet can play the Mac's sound too.
+Main Screen makes an Android tablet the primary or secondary display of a Mac, over a USB cable or over the network. It can be the only screen of a Mac without a monitor, such as a Mac mini, or an extra one beside your monitor. Together with [Tailscale](https://tailscale.com) it also works as a remote desktop, so you can use the Mac from somewhere else. The tablet can play the Mac's sound too.
 
 Highlights:
 
@@ -48,9 +48,9 @@ Highlights:
 
 ## Features
 
-### USB-C or Wireless
+### USB or Wireless
 
-Two ways to connect, same picture quality. **USB-C** plugs in the cable for the lowest possible latency — adb-reverse port forwarding is set up automatically. **Wireless** lets you scan a QR code from the Mac once and the tablet auto-reconnects on every future launch over WiFi (5 GHz strongly recommended). Pairing gives the tablet a key made on your Mac; reset it any time to revoke access.
+Two ways to connect, same picture quality. **USB** plugs in the cable for the lowest possible latency — adb-reverse port forwarding is set up automatically. **Wireless** lets you scan a QR code from the Mac once and the tablet auto-reconnects on every future launch over WiFi (5 GHz strongly recommended). Pairing gives the tablet a key made on your Mac; reset it any time to revoke access.
 
 **Switches to USB by itself.** Plug in the cable while connected wirelessly, and the picture moves to USB after a short pause. Unplug it, and the tablet goes back to wireless. This needs USB debugging on the tablet and a Mac that accepts both: **USB** mode with **Allow paired tablets over Wi-Fi when no monitor is connected** turned on, and no monitor. Turn it off with **Switch to USB automatically** in the tablet's settings.
 
@@ -113,7 +113,7 @@ Run a Mac with no display of its own — a Mac Studio or Mini on the go, or a la
 |---|---|---|
 | **OS** | macOS 13 (Ventura)+ | Android 8.0 (API 26)+ |
 | **Hardware** | Apple Silicon or Intel | H.265 hardware decoder |
-| **USB mode** | USB-C port + `adb` (`brew install android-platform-tools`) | USB-C cable + USB Debugging enabled |
+| **USB mode** | USB port + `adb` (`brew install android-platform-tools`) | USB data cable + USB Debugging enabled |
 | **Wireless mode** | Same WiFi network as the tablet (5 GHz recommended) | Camera (for QR scan) + Google Play Services (for ML Kit barcode) |
 
 ---
@@ -163,7 +163,7 @@ cd AndroidClient && ./gradlew assembleDebug
 
 ### USB mode (default — lowest latency)
 
-1. Connect tablet to Mac via **USB-C**
+1. Connect tablet to Mac with a **USB cable**
 2. Launch **Main Screen** on Mac (runs in menu bar — port forwarding is set up automatically)
 3. Open **Main Screen** on tablet → keep on the **USB** tab → tap **Connect**
 4. Done — drag windows to your new display
@@ -224,7 +224,7 @@ The Mac app sets up `adb reverse` automatically when streaming starts. If it sti
 
 - Lower resolution or frame rate
 - Ensure H.265 hardware codec support on your device
-- For USB mode, use a high-quality USB-C cable (not charge-only)
+- For USB mode, use a high-quality USB cable (not charge-only)
 - For wireless mode, ensure both devices are on **5 GHz WiFi**, not 2.4 GHz; reduce refresh rate to 60 Hz if jitter persists
 </details>
 
