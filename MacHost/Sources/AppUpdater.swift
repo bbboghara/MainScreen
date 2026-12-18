@@ -43,7 +43,7 @@ enum AppInfo {
     static let version: String =
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
 
-    static let github = URL(string: "https://github.com/bbboghara/MainScreen")!
-    static let changelog = URL(string: "https://github.com/bbboghara/MainScreen/blob/main-screen/CHANGELOG.md")!
-    static let reportProblem = URL(string: "https://github.com/bbboghara/MainScreen/issues/new/choose")!
+    static let github = URL(string: "https://github.com/threebdev/MainScreen")!
+    static let changelog = URL(string: "https://github.com/threebdev/MainScreen/blob/main-screen/CHANGELOG.md")!
+    static let reportProblem = URL(string: "https://github.com/threebdev/MainScreen/issues/new/choose")!
 }

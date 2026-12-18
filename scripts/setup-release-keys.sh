@@ -17,7 +17,7 @@
 # For a test: KEY_DIR=<empty folder> NO_UPLOAD=1 scripts/setup-release-keys.sh
 set -euo pipefail
 
-REPO="bbboghara/MainScreen"
+REPO="threebdev/MainScreen"
 ICLOUD="$HOME/Library/Mobile Documents/com~apple~CloudDocs"
 if [ -z "${KEY_DIR:-}" ]; then
   if [ -d "$ICLOUD" ]; then KEY_DIR="$ICLOUD/Main Screen release keys"; else KEY_DIR="$HOME/Main Screen release keys"; fi

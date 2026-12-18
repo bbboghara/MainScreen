@@ -69,4 +69,4 @@ If this policy changes, the new version will be published at the same address wi
 
 ## Contact
 
-Questions about this policy: email privacy@threeb.dev, or open an issue at https://github.com/bbboghara/MainScreen/issues. Issues are public, so please leave out private details.
+Questions about this policy: email privacy@threeb.dev, or open an issue at https://github.com/threebdev/MainScreen/issues. Issues are public, so please leave out private details.

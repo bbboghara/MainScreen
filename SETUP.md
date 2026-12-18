@@ -37,7 +37,7 @@ It puts **Main Screen** in Applications and starts it. Run the same line again l
 <details>
 <summary>Prefer to download it by hand?</summary>
 
-1. Download [MainScreen-mac.dmg](https://github.com/bbboghara/MainScreen/releases/latest/download/MainScreen-mac.dmg) and open it.
+1. Download [MainScreen-mac.dmg](https://github.com/threebdev/MainScreen/releases/latest/download/MainScreen-mac.dmg) and open it.
 2. Drag **Main Screen** onto **Applications**.
 3. Open Main Screen. macOS says it can't check the app, because it isn't notarized by Apple. Click **Done**.
 4. Open **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to Main Screen, then confirm with your password or Touch ID.
@@ -78,11 +78,11 @@ The Overview page shows **ADB installed** once it's found.
 
 ### Install the app
 
-1. On the tablet, open [mainscreen.threeb.dev](https://mainscreen.threeb.dev) and tap **Download for Android**, or download [MainScreen-android.apk](https://github.com/bbboghara/MainScreen/releases/latest/download/MainScreen-android.apk) directly.
+1. On the tablet, open [mainscreen.threeb.dev](https://mainscreen.threeb.dev) and tap **Download for Android**, or download [MainScreen-android.apk](https://github.com/threebdev/MainScreen/releases/latest/download/MainScreen-android.apk) directly.
 2. Open the downloaded file.
 3. If Android says your browser isn't allowed to install apps, tap **Settings**, turn on **Allow from this source**, then go back and tap **Install**.
 
-For updates, the free app [Obtainium](https://obtainium.imranr.dev/) can watch `https://github.com/bbboghara/MainScreen` and install each new version.
+For updates, the free app [Obtainium](https://obtainium.imranr.dev/) can watch `https://github.com/threebdev/MainScreen` and install each new version.
 
 ### Turn on USB debugging (for USB only)
 
@@ -204,4 +204,4 @@ The Mac has to be on, logged in and running Main Screen in Wireless mode, or in 
 - **Touch doesn't work:** allow **Accessibility** for Main Screen and turn on **Enable Touch Input** under General.
 - **No sound:** see [step 6](#6-sound-on-the-tablet), and check **Screen & System Audio Recording** is allowed.
 
-Still stuck? [Report a problem](https://github.com/bbboghara/MainScreen/issues/new/choose) and attach the Mac's log, from `~/Library/Logs/SideScreen/sidescreen.log`.
+Still stuck? [Report a problem](https://github.com/threebdev/MainScreen/issues/new/choose) and attach the Mac's log, from `~/Library/Logs/SideScreen/sidescreen.log`.

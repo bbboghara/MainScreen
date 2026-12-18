@@ -120,7 +120,7 @@ Run a Mac with no display of its own — a Mac Studio or Mini on the go, or a la
 
 ## Installation
 
-Install the app on the Mac and on the tablet. Every version is on the [releases page](https://github.com/bbboghara/MainScreen/releases). **[The step-by-step setup guide](SETUP.md)** walks through the permissions and settings on both.
+Install the app on the Mac and on the tablet. Every version is on the [releases page](https://github.com/threebdev/MainScreen/releases). **[The step-by-step setup guide](SETUP.md)** walks through the permissions and settings on both.
 
 **Mac:** paste this line in Terminal. It installs Main Screen in Applications and starts it; run it again to update.
 
@@ -128,9 +128,9 @@ Install the app on the Mac and on the tablet. Every version is on the [releases 
 curl -fsSL https://mainscreen.threeb.dev/install.sh | bash
 ```
 
-Or download [MainScreen-mac.dmg](https://github.com/bbboghara/MainScreen/releases/latest/download/MainScreen-mac.dmg). The app is not notarized by Apple, so macOS blocks its first start: open **System Settings → Privacy & Security** and click **Open Anyway**.
+Or download [MainScreen-mac.dmg](https://github.com/threebdev/MainScreen/releases/latest/download/MainScreen-mac.dmg). The app is not notarized by Apple, so macOS blocks its first start: open **System Settings → Privacy & Security** and click **Open Anyway**.
 
-**Android tablet:** download [MainScreen-android.apk](https://github.com/bbboghara/MainScreen/releases/latest/download/MainScreen-android.apk) on the tablet and open it. When Android asks, allow your browser to install apps. For updates, [Obtainium](https://obtainium.imranr.dev/) can watch this repository's releases.
+**Android tablet:** download [MainScreen-android.apk](https://github.com/threebdev/MainScreen/releases/latest/download/MainScreen-android.apk) on the tablet and open it. When Android asks, allow your browser to install apps. For updates, [Obtainium](https://obtainium.imranr.dev/) can watch this repository's releases.
 
 > **⚠️ ADB Required**
 > The Mac app needs `adb` to communicate with your Android device. If the app doesn't show "Running" after launch, you likely need to install ADB:
@@ -147,7 +147,7 @@ Or download [MainScreen-mac.dmg](https://github.com/bbboghara/MainScreen/release
 ### Build from source
 
 ```bash
-git clone https://github.com/bbboghara/MainScreen.git
+git clone https://github.com/threebdev/MainScreen.git
 cd MainScreen
 
 # macOS
@@ -270,7 +270,7 @@ Grant Screen Recording permission: **System Preferences → Privacy & Security �
 
 ## Contact
 
-- Bugs and ideas: [open an issue](https://github.com/bbboghara/MainScreen/issues)
+- Bugs and ideas: [open an issue](https://github.com/threebdev/MainScreen/issues)
 - Anything else: support@threeb.dev
 - News: [@threebdev on X](https://x.com/threebdev)
 
