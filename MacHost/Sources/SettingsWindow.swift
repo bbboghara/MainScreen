@@ -402,7 +402,7 @@ struct SettingsView: View {
                     StatusRow(title: "Tablet link",
                               status: settings.adbLink?.label ?? "Not detected",
                               color: settings.adbLink != nil ? .green : (showsWiFiRows ? .secondary : .red),
-                              hint: "How adb reaches the tablet: by USB cable or Android's wireless debugging. The cable is used when both are there. Plug in via USB-C and tap Allow on the device's USB debugging prompt.")
+                              hint: "How adb reaches the tablet: by USB cable or Android's wireless debugging. The cable is used when both are there. Plug in a USB cable and tap Allow on the device's USB debugging prompt.")
                 }
                 if showsWiFiRows {
                     StatusRow(title: "WiFi",

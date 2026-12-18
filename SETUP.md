@@ -5,7 +5,7 @@ This guide covers everything both devices ask for the first time: installing, pe
 You need:
 - A Mac with macOS 13 or later (Apple silicon or Intel).
 - An Android tablet with Android 8 or later and an H.265 video decoder.
-- For USB: a USB-C data cable, not a charge-only one.
+- For USB: a USB data cable that fits your tablet (USB-C or micro-USB), not a charge-only one.
 - For Wi-Fi: both on the same network, 5 GHz if possible.
 
 Contents:
@@ -96,7 +96,7 @@ For updates, the free app [Obtainium](https://obtainium.imranr.dev/) can watch `
 
 The lowest delay, and the tablet charges at the same time.
 
-1. Connect the tablet to the Mac with the USB-C cable.
+1. Connect the tablet to the Mac with the USB cable.
 2. On the tablet, Android asks **Allow USB debugging?** Tick **Always allow from this computer** and tap **Allow**.
 3. On the Mac, Main Screen sets up the connection by itself. On **Display**, keep **USB** selected and click **Start** at the bottom left.
 4. On the tablet, open Main Screen, keep the **USB** tab and check that the **Connection Checklist** is all green. Tap **Connect**.
