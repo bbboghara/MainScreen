@@ -7,7 +7,7 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
-## [Unreleased] — first release of Main Screen
+## [1.0.0] — first release of Main Screen
 
 Main Screen starts from Side Screen 1.3.0. Everything below is new compared with that version. Most of it needs both the Mac app and the tablet app from this release.
 

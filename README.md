@@ -120,7 +120,17 @@ Run a Mac with no display of its own — a Mac Studio or Mini on the go, or a la
 
 ## Installation
 
-There are no ready-made downloads of Main Screen yet, so build both apps from source as below.
+Install the app on the Mac and on the tablet. Every version is on the [releases page](https://github.com/bbboghara/MainScreen/releases).
+
+**Mac:** paste this line in Terminal. It installs Main Screen in Applications and starts it; run it again to update.
+
+```bash
+curl -fsSL https://mainscreen.threeb.dev/install.sh | bash
+```
+
+Or download [MainScreen-mac.dmg](https://github.com/bbboghara/MainScreen/releases/latest/download/MainScreen-mac.dmg). The app is not notarized by Apple, so macOS blocks its first start: open **System Settings → Privacy & Security** and click **Open Anyway**.
+
+**Android tablet:** download [MainScreen-android.apk](https://github.com/bbboghara/MainScreen/releases/latest/download/MainScreen-android.apk) on the tablet and open it. When Android asks, allow your browser to install apps. For updates, [Obtainium](https://obtainium.imranr.dev/) can watch this repository's releases.
 
 > **⚠️ ADB Required**
 > The Mac app needs `adb` to communicate with your Android device. If the app doesn't show "Running" after launch, you likely need to install ADB:
