@@ -268,6 +268,14 @@ Grant Screen Recording permission: **System Preferences â†’ Privacy & Security â
 
 ---
 
+## Contact
+
+- Bugs and ideas: [open an issue](https://github.com/bbboghara/MainScreen/issues)
+- Anything else: support@threeb.dev
+- News: [@threebdev on X](https://x.com/threebdev)
+
+---
+
 ## License
 
 [GNU General Public License v3.0](LICENSE). Main Screen is free to use, change and share. If you distribute it or something built on it, that has to be under the same license, with its source code.

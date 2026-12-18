@@ -36,7 +36,7 @@ Issues are public. Remove device names, network addresses, pairing codes and any
 
 ### Report a Security Problem
 
-Please don't describe it in a public issue. Open an issue that only says you have found a security problem, and we will agree on a private way to share the details.
+Please don't describe it in a public issue. Email support@threeb.dev instead.
 
 ### Suggest Features
 
