@@ -21,7 +21,7 @@
 ---
 
 <div align="center">
-  <img src="resources/screenshots/main_screen.png" alt="The tablet showing the Mac's screen, with the keyboard and settings buttons in the corner" width="800"/>
+  <img src="resources/screenshots/main_screen.jpg" alt="The Mac's desktop on the tablet, its only screen, with the Main Screen window open" width="800"/>
 </div>
 
 ---
