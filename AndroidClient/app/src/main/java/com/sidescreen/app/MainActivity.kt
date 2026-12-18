@@ -51,8 +51,8 @@ import java.net.Socket
 
 private fun mainDiag(msg: String) = DiagLog.log("MA", msg)
 
-private const val MAC_APP_URL = "https://github.com/bbboghara/MainScreen#installation"
-private const val REPORT_PROBLEM_URL = "https://github.com/bbboghara/MainScreen/issues/new/choose"
+private const val MAC_APP_URL = "https://github.com/threebdev/MainScreen#installation"
+private const val REPORT_PROBLEM_URL = "https://github.com/threebdev/MainScreen/issues/new/choose"
 
 class MainActivity : AppCompatActivity() {
     private lateinit var wirelessController: WirelessTabController

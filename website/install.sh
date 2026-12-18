@@ -5,10 +5,10 @@
 #
 # It downloads the newest release from GitHub, puts "Main Screen.app" in
 # /Applications (replacing an older copy) and starts it. Running it again updates.
-# Source: https://github.com/bbboghara/MainScreen/blob/main-screen/website/install.sh
+# Source: https://github.com/threebdev/MainScreen/blob/main-screen/website/install.sh
 set -euo pipefail
 
-URL="https://github.com/bbboghara/MainScreen/releases/latest/download/MainScreen-mac.zip"
+URL="https://github.com/threebdev/MainScreen/releases/latest/download/MainScreen-mac.zip"
 APP_NAME="Main Screen.app"
 
 [ "$(uname -s)" = Darwin ] || { echo "Main Screen's Mac app needs macOS."; exit 1; }
@@ -28,7 +28,9 @@ echo "Downloading Main Screen..."
 curl -fL --progress-bar "$URL" -o "$TMP/MainScreen-mac.zip"
 ditto -x -k "$TMP/MainScreen-mac.zip" "$TMP"
 [ -d "$TMP/$APP_NAME" ] || { echo "The download did not contain $APP_NAME."; exit 1; }
-codesign --verify --strict "$TMP/$APP_NAME" || { echo "The app's signature is not valid. Nothing was installed."; exit 1; }
+# Accept only an app signed with Main Screen's own certificate ("Main Screen Signing").
+CERT='certificate leaf = H"080114B9AD9708C4CD8D81B1841D69709CB4244C"'
+codesign --verify --strict -R="$CERT" "$TMP/$APP_NAME" || { echo "The app is not signed by Main Screen. Nothing was installed."; exit 1; }
 
 # Close a running copy so it can be replaced.
 if pgrep -xq SideScreen; then

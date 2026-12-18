@@ -80,7 +80,7 @@ The simplest way to help - star the repo to help others discover it!
 
 ```bash
 # Clone the repository
-git clone https://github.com/bbboghara/MainScreen.git
+git clone https://github.com/threebdev/MainScreen.git
 cd MainScreen
 
 # Build macOS app
@@ -245,6 +245,6 @@ Include:
 
 ## Questions?
 
-If you have questions about contributing, [open an issue](https://github.com/bbboghara/MainScreen/issues).
+If you have questions about contributing, [open an issue](https://github.com/threebdev/MainScreen/issues).
 
 Thank you for contributing to Main Screen!
