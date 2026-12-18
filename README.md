@@ -120,7 +120,7 @@ Run a Mac with no display of its own — a Mac Studio or Mini on the go, or a la
 
 ## Installation
 
-Install the app on the Mac and on the tablet. Every version is on the [releases page](https://github.com/bbboghara/MainScreen/releases).
+Install the app on the Mac and on the tablet. Every version is on the [releases page](https://github.com/bbboghara/MainScreen/releases). **[The step-by-step setup guide](SETUP.md)** walks through the permissions and settings on both.
 
 **Mac:** paste this line in Terminal. It installs Main Screen in Applications and starts it; run it again to update.
 
